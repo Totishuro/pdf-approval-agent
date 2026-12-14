@@ -1,0 +1,54 @@
+From: financeiro@papelariahorizonte.example
+To: contas@empresa-demo.example
+Subject: NF 4521 - material de =?utf-8?q?escrit=C3=B3rio?=
+Date: Thu, 10 Dec 2026 09:00:00 -0300
+Message-ID: <01-nota-papelaria@demo.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="===============1395300198511558986=="
+
+--===============1395300198511558986==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+Bom dia,
+
+Segue a nota fiscal 4521 referente ao pedido de material de escritório.
+
+Att,
+Financeiro Papelaria Horizonte
+
+--===============1395300198511558986==
+Content-Type: application/pdf
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="NF-4521.pdf"
+MIME-Version: 1.0
+
+JVBERi0xLjMKJenr8b8KMSAwIG9iago8PAovQ291bnQgMQovS2lkcyBbMyAwIFJdCi9NZWRpYUJv
+eCBbMCAwIDU5NS4yOCA4NDEuODldCi9UeXBlIC9QYWdlcwo+PgplbmRvYmoKMiAwIG9iago8PAov
+T3BlbkFjdGlvbiBbMyAwIFIgL0ZpdEggbnVsbF0KL1BhZ2VMYXlvdXQgL09uZUNvbHVtbgovUGFn
+ZXMgMSAwIFIKL1R5cGUgL0NhdGFsb2cKPj4KZW5kb2JqCjMgMCBvYmoKPDwKL0NvbnRlbnRzIDQg
+MCBSCi9QYXJlbnQgMSAwIFIKL1Jlc291cmNlcyA3IDAgUgovVHlwZSAvUGFnZQo+PgplbmRvYmoK
+NCAwIG9iago8PAovRmlsdGVyIC9GbGF0ZURlY29kZQovTGVuZ3RoIDQ3Mgo+PgpzdHJlYW0KeJyN
+krFu2zAQhvc8xY0t4FIkRVKSN9eW0QSBkyaCd0KiUxaSaFA0WgR9vz5HkKFTXqBTT1ICBJaGLhRF
+3P/x+N/P4eqCEpnAj4vPBURbBkwRSqE4QF70RzEjLIUkE31RUcGH3U2xgu3l/Xp1DZsc7vO7/eXv
+G4hgn+82q49QfH9VRlsO2RwrkUSwgbVx5akxbXBwsGV4Ka2DB+N15eCovYbKNK7tgtd/nt0ZmLE5
+slBEqIGcNzYg2CzhVh9Nrb3V8MV5++jwEK5Dpd8BX9VcEcUH9Xp3e7Xs7+CckziOI0op+5SyqYYq
+kqSjL38b490ShOTTOpUqkom3zrruGQtpFjEeccrVtFwlhGZD+d60pR08QkUaUdYrkqlCJITL0VTT
+Bdvq8OQtavLm6E2nYYNenr97GPeckaoPQfJGK73FAcAv+BoqXPe6dh5OrQ0E/woXdP0/w5GZIjwe
+mHemazSOGAcDKwESiw+u/qY75AmKC08WWf9FIVMLSifPlYki8WjQWrcmaDDdAe1/8E+YJA368VRD
++RPRSFE9Nl0Me56xWZ5URI7zKVxrPNjBts5hCmvd4QFKh8boIpO4kYJhi+de8rl3Y6zEGJHRudA7
+hunCQKTvGP8Au4LuhgplbmRzdHJlYW0KZW5kb2JqCjUgMCBvYmoKPDwKL0Jhc2VGb250IC9IZWx2
+ZXRpY2EtQm9sZAovRW5jb2RpbmcgL1dpbkFuc2lFbmNvZGluZwovU3VidHlwZSAvVHlwZTEKL1R5
+cGUgL0ZvbnQKPj4KZW5kb2JqCjYgMCBvYmoKPDwKL0Jhc2VGb250IC9IZWx2ZXRpY2EKL0VuY29k
+aW5nIC9XaW5BbnNpRW5jb2RpbmcKL1N1YnR5cGUgL1R5cGUxCi9UeXBlIC9Gb250Cj4+CmVuZG9i
+ago3IDAgb2JqCjw8Ci9Gb250IDw8L0YxIDUgMCBSCi9GMiA2IDAgUj4+Ci9Qcm9jU2V0IFsvUERG
+IC9UZXh0IC9JbWFnZUIgL0ltYWdlQyAvSW1hZ2VJXQo+PgplbmRvYmoKOCAwIG9iago8PAovQ3Jl
+YXRpb25EYXRlIChEOjIwMjYxMjE0MTMxNzIzWikKPj4KZW5kb2JqCnhyZWYKMCA5CjAwMDAwMDAw
+MDAgNjU1MzUgZiAKMDAwMDAwMDAxNSAwMDAwMCBuIAowMDAwMDAwMTAyIDAwMDAwIG4gCjAwMDAw
+MDAyMDUgMDAwMDAgbiAKMDAwMDAwMDI4NSAwMDAwMCBuIAowMDAwMDAwODI5IDAwMDAwIG4gCjAw
+MDAwMDA5MzEgMDAwMDAgbiAKMDAwMDAwMTAyOCAwMDAwMCBuIAowMDAwMDAxMTI1IDAwMDAwIG4g
+CnRyYWlsZXIKPDwKL1NpemUgOQovUm9vdCAyIDAgUgovSW5mbyA4IDAgUgovSUQgWzxDN0Y3RTAz
+ODhCMjc4RkE0OTc1MEI0MzM0QTVEOEREMT48QzdGN0UwMzg4QjI3OEZBNDk3NTBCNDMzNEE1RDhE
+RDE+XQo+PgpzdGFydHhyZWYKMTE4MAolJUVPRgo=
+
+--===============1395300198511558986==--

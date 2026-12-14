@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pdf-approval-agent"
+version = "0.1.0"
+description = "Agente de IA que lê notas, pedidos e boletos em PDF recebidos por e-mail, lança numa planilha e pede aprovação."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Leonardo Alves" }]
+dependencies = ["anthropic>=2.20", "pypdf>=4", "openpyxl>=3.1", "pydantic>=2"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "fpdf2>=2.7"]
+
+[project.scripts]
+pdfagent = "pdfagent.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

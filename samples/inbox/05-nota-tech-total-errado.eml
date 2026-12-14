@@ -1,0 +1,50 @@
+From: nfe@techparts.example
+To: contas@empresa-demo.example
+Subject: Nota fiscal 10233
+Date: Sat, 12 Dec 2026 10:00:00 -0300
+Message-ID: <05-nota-tech-total-errado@demo.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="===============0361722741704744910=="
+
+--===============0361722741704744910==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Segue NF 10233.
+
+TechParts
+
+--===============0361722741704744910==
+Content-Type: application/pdf
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="NF-10233.pdf"
+MIME-Version: 1.0
+
+JVBERi0xLjMKJenr8b8KMSAwIG9iago8PAovQ291bnQgMQovS2lkcyBbMyAwIFJdCi9NZWRpYUJv
+eCBbMCAwIDU5NS4yOCA4NDEuODldCi9UeXBlIC9QYWdlcwo+PgplbmRvYmoKMiAwIG9iago8PAov
+T3BlbkFjdGlvbiBbMyAwIFIgL0ZpdEggbnVsbF0KL1BhZ2VMYXlvdXQgL09uZUNvbHVtbgovUGFn
+ZXMgMSAwIFIKL1R5cGUgL0NhdGFsb2cKPj4KZW5kb2JqCjMgMCBvYmoKPDwKL0NvbnRlbnRzIDQg
+MCBSCi9QYXJlbnQgMSAwIFIKL1Jlc291cmNlcyA3IDAgUgovVHlwZSAvUGFnZQo+PgplbmRvYmoK
+NCAwIG9iago8PAovRmlsdGVyIC9GbGF0ZURlY29kZQovTGVuZ3RoIDQzMgo+PgpzdHJlYW0KeJyN
+ks1O4zAUhfc8xV2CNDj+Seymu06aSqCqlGnUvZUY8KiJK8fVbHg/nmPEYlas2LHCdqiEmi5GsuzE
+uueTz7mXwu0FRpmAPxc/K0gWBAhHGEP1AGUVrhhBZAIiT0NR1cDl6q6aweJmU8yWMC9hU/7a3rzc
+QQLbcjWfXUH1+0uZLCjk51giQymJrLmpD63qnIEHXbu3Wht4VFY2BvbSSmhUa7reWfnv1ZyACTlH
+TjlKeSSXrXYerKZQqfppLa3roTDt3nThtoela+Q35JeecsRp1Ber9e0UcoxYmiFOaIIxJtc4H2sw
+R2IyJPPRKmumQDBlbFTIJxzl6fFxff8aKmniF8WUj8u5QDiP5VvV1TrGFBWYBIUYK1KBaDbkqnqn
+O+n+Wu01Zbu3qpcw93GeGo8dP5clD3MgjrTaat8DeIZ71/h9K3fGwqHTDvm/yji5+5/+ZDlHlEXm
+RnW9RzQKnGr3vufu4Bv+DAz7jac/cDgJyin2nyOrmeCIDeEUpnPW7PzMWNi9P+raQLFcezENIIaP
+JMpPSNE5PfdKP0VsmILBpwv+psDQhHxnfAKUn9mqCmVuZHN0cmVhbQplbmRvYmoKNSAwIG9iago8
+PAovQmFzZUZvbnQgL0hlbHZldGljYS1Cb2xkCi9FbmNvZGluZyAvV2luQW5zaUVuY29kaW5nCi9T
+dWJ0eXBlIC9UeXBlMQovVHlwZSAvRm9udAo+PgplbmRvYmoKNiAwIG9iago8PAovQmFzZUZvbnQg
+L0hlbHZldGljYQovRW5jb2RpbmcgL1dpbkFuc2lFbmNvZGluZwovU3VidHlwZSAvVHlwZTEKL1R5
+cGUgL0ZvbnQKPj4KZW5kb2JqCjcgMCBvYmoKPDwKL0ZvbnQgPDwvRjEgNSAwIFIKL0YyIDYgMCBS
+Pj4KL1Byb2NTZXQgWy9QREYgL1RleHQgL0ltYWdlQiAvSW1hZ2VDIC9JbWFnZUldCj4+CmVuZG9i
+ago4IDAgb2JqCjw8Ci9DcmVhdGlvbkRhdGUgKEQ6MjAyNjEyMTQxMzE3MjNaKQo+PgplbmRvYmoK
+eHJlZgowIDkKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDE1IDAwMDAwIG4gCjAwMDAwMDAx
+MDIgMDAwMDAgbiAKMDAwMDAwMDIwNSAwMDAwMCBuIAowMDAwMDAwMjg1IDAwMDAwIG4gCjAwMDAw
+MDA3ODkgMDAwMDAgbiAKMDAwMDAwMDg5MSAwMDAwMCBuIAowMDAwMDAwOTg4IDAwMDAwIG4gCjAw
+MDAwMDEwODUgMDAwMDAgbiAKdHJhaWxlcgo8PAovU2l6ZSA5Ci9Sb290IDIgMCBSCi9JbmZvIDgg
+MCBSCi9JRCBbPEEyMzRGODNGN0RDQjRCMjAzMDE4QzU3MTMxQkI2QjVFPjxBMjM0RjgzRjdEQ0I0
+QjIwMzAxOEM1NzEzMUJCNkI1RT5dCj4+CnN0YXJ0eHJlZgoxMTQwCiUlRU9GCg==
+
+--===============0361722741704744910==--
