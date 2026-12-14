@@ -108,6 +108,10 @@ python -m pytest -q
 
 Os testes de IA usam um cliente falso, então rodam sem chave e sem custo.
 
+## Versão n8n (sem código e com IA grátis)
+
+O mesmo fluxo também existe em n8n, em [`n8n/`](n8n/README.md): dois fluxos para importar, um formulário de aprovação e IA rodando no seu PC com o Ollama, sem conta e sem custo. O Claude fica como opção.
+
 ## Próximos passos
 
 - Ler direto do Gmail ou do Outlook (Microsoft Graph) em vez de uma pasta.

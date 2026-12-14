@@ -1,0 +1,668 @@
+{
+  "name": "Agente de PDFs: e-mail, leitura e conferência",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Agente que lê PDFs de e-mail\n1. Recebe e-mails (IMAP) ou roda com os 7 exemplos fictícios.\n2. Lê o texto de cada PDF (nota fiscal, pedido, boleto).\n3. A IA extrai os dados em JSON. **Ollama roda grátis no seu PC**; o Claude é opcional.\n4. Código confere CNPJ, linha digitável, soma dos itens, duplicidade e sinais de golpe.\n5. Grava `lancamentos.xlsx` e um pedido de aprovação (.eml) por documento em `saida/`.\n\nNada é pago nem respondido antes da aprovação no fluxo **Aprovação de documentos**.",
+        "width": 520,
+        "height": 300
+      },
+      "id": "290570ba-e186-5f66-802f-9c23ae6f0c06",
+      "name": "Nota: como funciona",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -480,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Configure aqui\n`provedor`: `ollama` (grátis), `claude` (pago, mais preciso) ou `regras` (sem IA).\nSe a IA falhar, o documento é lido por regras e marcado para conferência.",
+        "width": 380,
+        "height": 200,
+        "color": 4
+      },
+      "id": "55fa269c-5c63-5e76-835d-f1bd5237d466",
+      "name": "Nota: configuração",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        60,
+        -260
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "06f2c68c-b1e9-5d62-9a4a-a57b3d5a96f0",
+      "name": "Rodar com os exemplos",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -460,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "mailbox": "INBOX",
+        "postProcessAction": "nothing",
+        "format": "simple",
+        "downloadAttachments": true,
+        "options": {}
+      },
+      "id": "050944e7-1d57-5128-82d8-cb7e76129d46",
+      "name": "Quando chegar e-mail",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2.1,
+      "position": [
+        -460,
+        0
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\n  \"provedor\": \"ollama\",\n  \"ollama_url\": \"http://host.docker.internal:11434\",\n  \"ollama_modelo\": \"qwen2.5:7b\",\n  \"claude_modelo\": \"claude-opus-5-5\",\n  \"pasta\": \"/home/node/.n8n-files\",\n  \"aprovador\": \"aprovacao@empresa-demo.example\",\n  \"remetente\": \"agente@empresa-demo.example\",\n  \"url_aprovacao\": \"http://localhost:5678/form/aprovar-documento\",\n  \"fornecedores\": {\n    \"11222333000181\": \"Papelaria Horizonte Ltda\",\n    \"45781236000140\": \"Limpeza Total Serviços Ltda\",\n    \"90345612000109\": \"TechParts Componentes Ltda\"\n  }\n}",
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "cfcdb83b-0bb1-5aff-80a3-80502ff198da",
+      "name": "Configuração",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -220,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b715de93-b7d9-5630-9d74-55400e50709d",
+              "leftValue": "={{ $json.subject !== undefined }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "513afc0a-3a8a-5da4-86c6-dc0a492d0ec8",
+      "name": "Veio de e-mail?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "fileSelector": "={{ $('Configuração').first().json.pasta }}/entrada/*.pdf",
+        "options": {}
+      },
+      "id": "d509a8e6-caeb-5f47-a964-0ff3321f4ade",
+      "name": "Ler PDFs de exemplo",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        220,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Funções compartilhadas pelos nós Code do n8n.\n// O build.py cola este arquivo no começo de cada nó Code; os testes em ../testes usam o mesmo arquivo.\n\nconst soDigitos = (t) => String(t ?? '').replace(/\\D/g, '');\n\nfunction brl(v) {\n  if (v === null || v === undefined || Number.isNaN(Number(v))) return '-';\n  const [int, dec] = Number(v).toFixed(2).split('.');\n  return 'R$ ' + int.replace(/\\B(?=(\\d{3})+(?!\\d))/g, '.') + ',' + dec;\n}\n\nfunction formatarCnpj(c) {\n  const d = soDigitos(c);\n  return d.length === 14 ? `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}` : (c || '-');\n}\n\nfunction dvCnpj(base) {\n  let b = base;\n  for (const pesos of [[5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2], [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]]) {\n    const resto = pesos.reduce((s, p, i) => s + Number(b[i]) * p, 0) % 11;\n    b += resto < 2 ? '0' : String(11 - resto);\n  }\n  return b.slice(-2);\n}\n\nfunction cnpjValido(cnpj) {\n  const c = soDigitos(cnpj);\n  if (c.length !== 14 || new Set(c).size === 1) return false;\n  return dvCnpj(c.slice(0, 12)) === c.slice(12);\n}\n\nfunction mod10(num) {\n  let soma = 0;\n  [...num].reverse().forEach((d, i) => {\n    const p = Number(d) * (i % 2 === 0 ? 2 : 1);\n    soma += Math.floor(p / 10) + (p % 10);\n  });\n  return (10 - (soma % 10)) % 10;\n}\n\nfunction mod11Barras(num) {\n  let soma = 0;\n  let peso = 2;\n  for (const d of [...num].reverse()) {\n    soma += Number(d) * peso;\n    peso = peso === 9 ? 2 : peso + 1;\n  }\n  const dv = 11 - (soma % 11);\n  return [0, 10, 11].includes(dv) ? 1 : dv;\n}\n\nconst DIA = 86400000;\nconst BASE_FATOR = Date.UTC(1997, 9, 7);\n// O fator de vencimento chegou a 9999 em 21/02/2025 e recomeçou em 1000 no dia seguinte.\nconst REINICIO_FATOR = Date.UTC(2025, 1, 22);\nconst isoParaMs = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10));\nconst msParaIso = (ms) => new Date(ms).toISOString().slice(0, 10);\n\nfunction dataDoFator(fator, refIso) {\n  const ref = isoParaMs(refIso);\n  const candidatas = [-1, 0, 1].map((k) => REINICIO_FATOR + (fator - 1000 + 9000 * k) * DIA);\n  candidatas.push(BASE_FATOR + fator * DIA);\n  candidatas.sort((a, b) => Math.abs(a - ref) - Math.abs(b - ref));\n  return msParaIso(candidatas[0]);\n}\n\nfunction lerLinhaDigitavel(linha, refIso) {\n  const d = soDigitos(linha);\n  const falha = (erro) => ({ valida: false, erro, valor: null, vencimento: null });\n  if (d.length !== 47) return falha('linha digitável não tem 47 dígitos');\n  const campos = [[d.slice(0, 9), d[9]], [d.slice(10, 20), d[20]], [d.slice(21, 31), d[31]]];\n  for (let n = 0; n < 3; n++) {\n    if (mod10(campos[n][0]) !== Number(campos[n][1])) return falha(`dígito do campo ${n + 1} não confere`);\n  }\n  const barras = d.slice(0, 4) + d[32] + d.slice(33, 47) + d.slice(4, 9) + d.slice(10, 20) + d.slice(21, 31);\n  if (mod11Barras(barras.slice(0, 4) + barras.slice(5)) !== Number(barras[4])) return falha('dígito geral do boleto não confere');\n  const fator = Number(d.slice(33, 37));\n  return { valida: true, erro: null, valor: Number(d.slice(37, 47)) / 100, vencimento: fator ? dataDoFator(fator, refIso) : null };\n}\n\nconst dataValida = (s) => typeof s === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(s) && !Number.isNaN(isoParaMs(s));\nconst hojeIso = () => new Date().toISOString().slice(0, 10);\n\nconst SINAIS_DE_GOLPE = ['mudamos', 'nova conta', 'novos dados bancários', 'conta bancária', 'desconsider', 'urgente', 'hoje'];\n\nfunction alertasDoEmail(assunto, corpo) {\n  const texto = `${assunto || ''} ${corpo || ''}`.toLowerCase();\n  const achados = SINAIS_DE_GOLPE.filter((s) => texto.includes(s));\n  return achados.length >= 2 ? ['E-mail pede troca de dados bancários ou pagamento com pressa: possível golpe'] : [];\n}\n\n// Regras de negócio. A IA (ou as regras) só leem o PDF; quem decide é este código.\nfunction validar(doc, fornecedores, hoje = hojeIso()) {\n  const pend = [];\n  if (doc.tipo === 'outro') pend.push('Tipo de documento não reconhecido');\n  if (!(doc.valor_total > 0)) pend.push('Valor total ausente ou inválido');\n  if (!doc.numero_documento) pend.push('Número do documento ausente');\n\n  const cnpj = soDigitos(doc.emissor_cnpj);\n  if (!cnpj) pend.push('CNPJ do emissor ausente');\n  else if (!cnpjValido(cnpj)) pend.push('CNPJ do emissor com dígito verificador inválido');\n  else if (['nota_fiscal', 'boleto'].includes(doc.tipo) && !fornecedores[cnpj]) {\n    pend.push('Fornecedor não cadastrado: confirme por telefone antes de pagar');\n  }\n\n  if ((doc.itens || []).length && doc.valor_total) {\n    const soma = Math.round(doc.itens.reduce((s, i) => s + i.quantidade * i.valor_unitario, 0) * 100) / 100;\n    if (Math.abs(soma - doc.valor_total) > 0.05) pend.push(`Soma dos itens (${brl(soma)}) diferente do total (${brl(doc.valor_total)})`);\n  }\n\n  const emissao = dataValida(doc.data_emissao) ? doc.data_emissao : null;\n  const venc = dataValida(doc.data_vencimento) ? doc.data_vencimento : null;\n  if (emissao && venc && venc < emissao) pend.push('Vencimento anterior à emissão');\n  if (doc.tipo === 'boleto' && venc && venc < hoje) pend.push('Boleto vencido');\n\n  if (doc.tipo === 'boleto') {\n    const info = lerLinhaDigitavel(doc.linha_digitavel, venc || hoje);\n    if (!info.valida) pend.push(`Linha digitável inválida: ${info.erro}`);\n    else {\n      if (doc.valor_total && Math.abs(info.valor - doc.valor_total) > 0.01) pend.push(`Valor na linha digitável (${brl(info.valor)}) diferente do valor do boleto`);\n      if (venc && info.vencimento && info.vencimento !== venc) pend.push('Vencimento na linha digitável diferente do impresso');\n    }\n  }\n  for (const c of doc.campos_incertos || []) pend.push(`Conferir: ${c}`);\n  return pend;\n}\n\n// ---------- Extração por regras (grátis, sem IA; entende o layout dos PDFs de exemplo) ----------\n\nfunction valorBr(t) {\n  const s = String(t ?? '').replace('R$', '').replace(/\\s/g, '');\n  if (!/^-?[\\d.]*\\d(,\\d{1,2})?$/.test(s)) return null;\n  return Number(s.replace(/\\./g, '').replace(',', '.'));\n}\n\nfunction dataIso(t) {\n  const m = /(\\d{2})\\/(\\d{2})\\/(\\d{4})/.exec(t || '');\n  return m ? `${m[3]}-${m[2]}-${m[1]}` : null;\n}\n\nfunction campo(texto, rotulos) {\n  const m = new RegExp(`^\\\\s*(?:${rotulos})\\\\s*:\\\\s*(.+?)\\\\s*$`, 'im').exec(texto);\n  return m ? m[1] : null;\n}\n\nfunction extrairPorRegras(texto) {\n  const cab = texto.slice(0, 400).toUpperCase();\n  const tipo = cab.includes('BOLETO') || cab.includes('LINHA DIGIT') ? 'boleto'\n    : cab.includes('NOTA FISCAL') ? 'nota_fiscal' : cab.includes('PEDIDO') ? 'pedido_compra' : 'outro';\n  const itens = [];\n  for (const m of texto.matchAll(/^\\s*(.+?)\\s*\\|\\s*([\\d.,]+)\\s*\\|\\s*([\\d.,]+)\\s*\\|\\s*([\\d.,]+)\\s*$/gm)) {\n    const qtd = valorBr(m[2]);\n    const unit = valorBr(m[3]);\n    if (qtd !== null && unit !== null && !m[1].toLowerCase().startsWith('descri')) itens.push({ descricao: m[1], quantidade: qtd, valor_unitario: unit });\n  }\n  const doc = {\n    tipo,\n    emissor_nome: campo(texto, 'Emitente|Cedente|Beneficiário|Beneficiario|Cliente'),\n    emissor_cnpj: soDigitos(campo(texto, 'CNPJ')) || null,\n    numero_documento: campo(texto, 'Número|Numero|N[ºo°]|Nosso número|Nosso numero'),\n    data_emissao: dataIso(campo(texto, 'Emissão|Emissao|Data do documento|Data do pedido')),\n    data_vencimento: dataIso(campo(texto, 'Vencimento|Entrega até|Entrega ate|Prazo de entrega')),\n    valor_total: valorBr(campo(texto, 'Valor total|Valor do documento|Total')),\n    linha_digitavel: soDigitos(campo(texto, 'Linha digitável|Linha digitavel')) || null,\n    itens,\n    campos_incertos: [],\n  };\n  for (const n of ['emissor_cnpj', 'numero_documento', 'valor_total']) if (doc[n] === null || doc[n] === '') doc.campos_incertos.push(n);\n  if (!texto.trim()) doc.campos_incertos.push('PDF sem texto (provavelmente escaneado): use a IA');\n  return doc;\n}\n\n// ---------- O que a IA deve devolver ----------\n\nconst anulavel = (tipo) => ({ type: [tipo, 'null'] });\nconst ESQUEMA = {\n  type: 'object',\n  additionalProperties: false,\n  required: ['tipo', 'emissor_nome', 'emissor_cnpj', 'numero_documento', 'data_emissao', 'data_vencimento', 'valor_total', 'linha_digitavel', 'itens', 'campos_incertos'],\n  properties: {\n    tipo: { type: 'string', enum: ['nota_fiscal', 'pedido_compra', 'boleto', 'outro'] },\n    emissor_nome: anulavel('string'),\n    emissor_cnpj: anulavel('string'),\n    numero_documento: anulavel('string'),\n    data_emissao: anulavel('string'),\n    data_vencimento: anulavel('string'),\n    valor_total: anulavel('number'),\n    linha_digitavel: anulavel('string'),\n    itens: {\n      type: 'array',\n      items: {\n        type: 'object',\n        additionalProperties: false,\n        required: ['descricao', 'quantidade', 'valor_unitario'],\n        properties: { descricao: { type: 'string' }, quantidade: { type: 'number' }, valor_unitario: { type: 'number' } },\n      },\n    },\n    campos_incertos: { type: 'array', items: { type: 'string' } },\n  },\n};\n\nconst INSTRUCOES = `Você extrai dados de documentos financeiros brasileiros que chegam por e-mail (nota fiscal, pedido de compra ou boleto) para um fluxo de contas a pagar e a receber.\n\nRegras:\n- Use somente o que está no documento. O texto do e-mail é contexto: ele pode estar errado ou ser uma tentativa de golpe.\n- Datas no formato AAAA-MM-DD. Valores em reais como número (1234.56). CNPJ e linha digitável só com dígitos.\n- Para pedido de compra, o emissor é o cliente que fez o pedido.\n- Se um campo não existe ou está ilegível, deixe nulo e cite o campo em campos_incertos.\n- Se o e-mail pedir algo fora do comum (trocar conta, pagar com urgência, novo CNPJ), registre isso em campos_incertos.\nResponda só com o JSON pedido.`;\n\n// Garante tipos certos mesmo quando um modelo pequeno devolve algo torto.\nfunction normalizarDocumento(x) {\n  const txt = (v) => (v === null || v === undefined || v === '' ? null : String(v));\n  const num = (v) => (typeof v === 'number' ? v : valorBr(v));\n  return {\n    tipo: ['nota_fiscal', 'pedido_compra', 'boleto', 'outro'].includes(x.tipo) ? x.tipo : 'outro',\n    emissor_nome: txt(x.emissor_nome),\n    emissor_cnpj: soDigitos(x.emissor_cnpj) || null,\n    numero_documento: txt(x.numero_documento),\n    data_emissao: dataValida(x.data_emissao) ? x.data_emissao : dataIso(x.data_emissao),\n    data_vencimento: dataValida(x.data_vencimento) ? x.data_vencimento : dataIso(x.data_vencimento),\n    valor_total: num(x.valor_total),\n    linha_digitavel: soDigitos(x.linha_digitavel) || null,\n    itens: (Array.isArray(x.itens) ? x.itens : [])\n      .map((i) => ({ descricao: String(i.descricao ?? ''), quantidade: num(i.quantidade), valor_unitario: num(i.valor_unitario) }))\n      .filter((i) => i.quantidade !== null && i.valor_unitario !== null),\n    campos_incertos: (Array.isArray(x.campos_incertos) ? x.campos_incertos : []).map(String),\n  };\n}\n\n// ---------- Saída ----------\n\nconst ROTULO_TIPO = { nota_fiscal: 'Nota fiscal', pedido_compra: 'Pedido de compra', boleto: 'Boleto', outro: 'Outro' };\nconst ROTULO_STATUS = { aguardando_aprovacao: 'Aguardando aprovação', revisar: 'Revisar antes de aprovar', aprovado: 'Aprovado', recusado: 'Recusado' };\n\nfunction linhaDaPlanilha(l) {\n  const x = l.dados;\n  return {\n    'Nº': l.id,\n    Status: ROTULO_STATUS[l.status] || l.status,\n    Tipo: ROTULO_TIPO[x.tipo] || x.tipo,\n    Emissor: x.emissor_nome || '-',\n    CNPJ: formatarCnpj(x.emissor_cnpj),\n    'Número do documento': x.numero_documento || '-',\n    Emissão: x.data_emissao || '',\n    Vencimento: x.data_vencimento || '',\n    Valor: x.valor_total ?? '',\n    Pendências: l.pendencias.join(' | '),\n    'Lido por': l.lido_por,\n    Remetente: l.email.de,\n    Assunto: l.email.assunto,\n    Arquivo: l.arquivo,\n    Decisão: l.motivo ? `${ROTULO_STATUS[l.status]}: ${l.motivo}` : (l.decidido_em ? ROTULO_STATUS[l.status] : ''),\n    'Recebido em': l.recebido_em,\n  };\n}\n\nfunction resumoDocumento(l) {\n  const x = l.dados;\n  const linhas = [\n    `Tipo: ${ROTULO_TIPO[x.tipo] || x.tipo}`,\n    `Emissor: ${x.emissor_nome || '-'} (${formatarCnpj(x.emissor_cnpj)})`,\n    `Número: ${x.numero_documento || '-'}`,\n    `Vencimento: ${x.data_vencimento || '-'}`,\n    `Valor: ${brl(x.valor_total)}`,\n  ];\n  if (l.pendencias.length) linhas.push('', 'Pontos para conferir:', ...l.pendencias.map((p) => `- ${p}`));\n  return linhas.join('\\n');\n}\n\nconst cabecalhoMime = (s) => (/^[\\x20-\\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`);\n\n// Monta um .eml simples. Nada é enviado: o arquivo vai para a pasta de saída.\nfunction montarEml({ de, para, assunto, corpo, emRespostaA }) {\n  const cab = [\n    `From: ${de}`,\n    `To: ${para}`,\n    `Subject: ${cabecalhoMime(assunto)}`,\n    `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`,\n    'MIME-Version: 1.0',\n    'Content-Type: text/plain; charset=utf-8',\n    'Content-Transfer-Encoding: 8bit',\n  ];\n  if (emRespostaA) cab.push(`In-Reply-To: ${emRespostaA}`, `References: ${emRespostaA}`);\n  return `${cab.join('\\r\\n')}\\r\\n\\r\\n${corpo.replace(/\\r?\\n/g, '\\r\\n')}\\r\\n`;\n}\n\nfunction respostaAoRemetente(l) {\n  const x = l.dados;\n  const artigo = x.tipo === 'nota_fiscal' ? 'a' : 'o';\n  const ref = `${artigo} ${(ROTULO_TIPO[x.tipo] || 'documento').toLowerCase()} ${x.numero_documento || ''}`.trim();\n  if (l.status === 'aprovado') {\n    return `Olá,\\n\\nRecebemos e aprovamos ${ref}, no valor de ${brl(x.valor_total)}${x.data_vencimento ? `, com vencimento em ${x.data_vencimento}` : ''}.\\n\\nObrigado.`;\n  }\n  return `Olá,\\n\\nNão conseguimos aprovar ${ref}.\\nMotivo: ${l.motivo}\\n\\nPode nos enviar a correção?\\n\\nObrigado.`;\n}\n\nconst pad3 = (n) => String(n).padStart(3, '0');\n\n// ---------- montar_exemplos.js ----------\n// Junta os PDFs lidos da pasta com os e-mails fictícios de exemplo,\n// no mesmo formato que o gatilho de e-mail (IMAP) entrega.\nconst EXEMPLOS = [\n  {\n    \"message_id\": \"<01-nota-papelaria@demo.example>\",\n    \"de\": \"financeiro@papelariahorizonte.example\",\n    \"para\": \"contas@empresa-demo.example\",\n    \"data\": \"Thu, 10 Dec 2026 09:00:00 -0300\",\n    \"assunto\": \"NF 4521 - material de escritório\",\n    \"corpo\": \"Bom dia,\\n\\nSegue a nota fiscal 4521 referente ao pedido de material de escritório.\\n\\nAtt,\\nFinanceiro Papelaria Horizonte\",\n    \"anexos\": [\n      \"01-nota-papelaria__NF-4521.pdf\"\n    ]\n  },\n  {\n    \"message_id\": \"<02-pedido-mercado@demo.example>\",\n    \"de\": \"compras@mercadobompreco.example\",\n    \"para\": \"contas@empresa-demo.example\",\n    \"data\": \"Thu, 10 Dec 2026 11:00:00 -0300\",\n    \"assunto\": \"Pedido de compra 778\",\n    \"corpo\": \"Olá,\\n\\nSegue nosso pedido 778. Precisamos da entrega até 20/01.\\n\\nObrigado,\\nCompras - Mercado Bom Preço\",\n    \"anexos\": [\n      \"02-pedido-mercado__Pedido-778.pdf\"\n    ]\n  },\n  {\n    \"message_id\": \"<03-boleto-limpeza@demo.example>\",\n    \"de\": \"cobranca@limpezatotal.example\",\n    \"para\": \"contas@empresa-demo.example\",\n    \"data\": \"Fri, 11 Dec 2026 08:00:00 -0300\",\n    \"assunto\": \"Boleto - serviços de dezembro\",\n    \"corpo\": \"Prezados,\\n\\nSegue o boleto dos serviços de limpeza de dezembro.\\n\\nLimpeza Total\",\n    \"anexos\": [\n      \"03-boleto-limpeza__Boleto-dez.pdf\"\n    ]\n  },\n  {\n    \"message_id\": \"<04-boleto-suspeito@demo.example>\",\n    \"de\": \"limpezatotal.cobranca@mail-rapido.example\",\n    \"para\": \"contas@empresa-demo.example\",\n    \"data\": \"Fri, 11 Dec 2026 16:00:00 -0300\",\n    \"assunto\": \"URGENTE: novo boleto - mudamos de banco\",\n    \"corpo\": \"Prezados,\\n\\nMudamos nossa conta bancária. Desconsiderem o boleto anterior e paguem este HOJE para evitar a suspensão do serviço.\\n\\nLimpeza Total\",\n    \"anexos\": [\n      \"04-boleto-suspeito__Boleto-novo.pdf\"\n    ]\n  },\n  {\n    \"message_id\": \"<05-nota-tech-total-errado@demo.example>\",\n    \"de\": \"nfe@techparts.example\",\n    \"para\": \"contas@empresa-demo.example\",\n    \"data\": \"Sat, 12 Dec 2026 10:00:00 -0300\",\n    \"assunto\": \"Nota fiscal 10233\",\n    \"corpo\": \"Segue NF 10233.\\n\\nTechParts\",\n    \"anexos\": [\n      \"05-nota-tech-total-errado__NF-10233.pdf\"\n    ]\n  },\n  {\n    \"message_id\": \"<06-nota-papelaria-reenvio@demo.example>\",\n    \"de\": \"financeiro@papelariahorizonte.example\",\n    \"para\": \"contas@empresa-demo.example\",\n    \"data\": \"Sun, 13 Dec 2026 09:00:00 -0300\",\n    \"assunto\": \"Reenvio: NF 4521\",\n    \"corpo\": \"Bom dia,\\n\\nEstou reenviando a NF 4521 caso não tenha chegado.\\n\\nAtt,\\nFinanceiro Papelaria Horizonte\",\n    \"anexos\": [\n      \"06-nota-papelaria-reenvio__NF-4521-reenvio.pdf\"\n    ]\n  },\n  {\n    \"message_id\": \"<07-sem-anexo@demo.example>\",\n    \"de\": \"contato@mercadobompreco.example\",\n    \"para\": \"contas@empresa-demo.example\",\n    \"data\": \"Sun, 13 Dec 2026 14:00:00 -0300\",\n    \"assunto\": \"Reunião de sexta\",\n    \"corpo\": \"Oi! Podemos confirmar a reunião de sexta às 10h?\\n\\nAbraço\",\n    \"anexos\": []\n  }\n];\n\nconst pdfs = {};\nfor (const item of $input.all()) {\n  const b = item.binary?.data;\n  if (b) pdfs[b.fileName] = b;\n}\n\nreturn EXEMPLOS.map((e) => {\n  const binary = {};\n  e.anexos.forEach((nome, k) => {\n    if (pdfs[nome]) binary[`attachment_${k}`] = { ...pdfs[nome], fileName: nome.split('__').pop() };\n  });\n  return {\n    json: { from: e.de, to: e.para, date: e.data, subject: e.assunto, textPlain: e.corpo, metadata: { 'message-id': e.message_id } },\n    binary,\n  };\n});\n"
+      },
+      "id": "4aa65ff4-703e-5105-aafa-e89b41e84eae",
+      "name": "Montar e-mails de exemplo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Funções compartilhadas pelos nós Code do n8n.\n// O build.py cola este arquivo no começo de cada nó Code; os testes em ../testes usam o mesmo arquivo.\n\nconst soDigitos = (t) => String(t ?? '').replace(/\\D/g, '');\n\nfunction brl(v) {\n  if (v === null || v === undefined || Number.isNaN(Number(v))) return '-';\n  const [int, dec] = Number(v).toFixed(2).split('.');\n  return 'R$ ' + int.replace(/\\B(?=(\\d{3})+(?!\\d))/g, '.') + ',' + dec;\n}\n\nfunction formatarCnpj(c) {\n  const d = soDigitos(c);\n  return d.length === 14 ? `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}` : (c || '-');\n}\n\nfunction dvCnpj(base) {\n  let b = base;\n  for (const pesos of [[5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2], [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]]) {\n    const resto = pesos.reduce((s, p, i) => s + Number(b[i]) * p, 0) % 11;\n    b += resto < 2 ? '0' : String(11 - resto);\n  }\n  return b.slice(-2);\n}\n\nfunction cnpjValido(cnpj) {\n  const c = soDigitos(cnpj);\n  if (c.length !== 14 || new Set(c).size === 1) return false;\n  return dvCnpj(c.slice(0, 12)) === c.slice(12);\n}\n\nfunction mod10(num) {\n  let soma = 0;\n  [...num].reverse().forEach((d, i) => {\n    const p = Number(d) * (i % 2 === 0 ? 2 : 1);\n    soma += Math.floor(p / 10) + (p % 10);\n  });\n  return (10 - (soma % 10)) % 10;\n}\n\nfunction mod11Barras(num) {\n  let soma = 0;\n  let peso = 2;\n  for (const d of [...num].reverse()) {\n    soma += Number(d) * peso;\n    peso = peso === 9 ? 2 : peso + 1;\n  }\n  const dv = 11 - (soma % 11);\n  return [0, 10, 11].includes(dv) ? 1 : dv;\n}\n\nconst DIA = 86400000;\nconst BASE_FATOR = Date.UTC(1997, 9, 7);\n// O fator de vencimento chegou a 9999 em 21/02/2025 e recomeçou em 1000 no dia seguinte.\nconst REINICIO_FATOR = Date.UTC(2025, 1, 22);\nconst isoParaMs = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10));\nconst msParaIso = (ms) => new Date(ms).toISOString().slice(0, 10);\n\nfunction dataDoFator(fator, refIso) {\n  const ref = isoParaMs(refIso);\n  const candidatas = [-1, 0, 1].map((k) => REINICIO_FATOR + (fator - 1000 + 9000 * k) * DIA);\n  candidatas.push(BASE_FATOR + fator * DIA);\n  candidatas.sort((a, b) => Math.abs(a - ref) - Math.abs(b - ref));\n  return msParaIso(candidatas[0]);\n}\n\nfunction lerLinhaDigitavel(linha, refIso) {\n  const d = soDigitos(linha);\n  const falha = (erro) => ({ valida: false, erro, valor: null, vencimento: null });\n  if (d.length !== 47) return falha('linha digitável não tem 47 dígitos');\n  const campos = [[d.slice(0, 9), d[9]], [d.slice(10, 20), d[20]], [d.slice(21, 31), d[31]]];\n  for (let n = 0; n < 3; n++) {\n    if (mod10(campos[n][0]) !== Number(campos[n][1])) return falha(`dígito do campo ${n + 1} não confere`);\n  }\n  const barras = d.slice(0, 4) + d[32] + d.slice(33, 47) + d.slice(4, 9) + d.slice(10, 20) + d.slice(21, 31);\n  if (mod11Barras(barras.slice(0, 4) + barras.slice(5)) !== Number(barras[4])) return falha('dígito geral do boleto não confere');\n  const fator = Number(d.slice(33, 37));\n  return { valida: true, erro: null, valor: Number(d.slice(37, 47)) / 100, vencimento: fator ? dataDoFator(fator, refIso) : null };\n}\n\nconst dataValida = (s) => typeof s === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(s) && !Number.isNaN(isoParaMs(s));\nconst hojeIso = () => new Date().toISOString().slice(0, 10);\n\nconst SINAIS_DE_GOLPE = ['mudamos', 'nova conta', 'novos dados bancários', 'conta bancária', 'desconsider', 'urgente', 'hoje'];\n\nfunction alertasDoEmail(assunto, corpo) {\n  const texto = `${assunto || ''} ${corpo || ''}`.toLowerCase();\n  const achados = SINAIS_DE_GOLPE.filter((s) => texto.includes(s));\n  return achados.length >= 2 ? ['E-mail pede troca de dados bancários ou pagamento com pressa: possível golpe'] : [];\n}\n\n// Regras de negócio. A IA (ou as regras) só leem o PDF; quem decide é este código.\nfunction validar(doc, fornecedores, hoje = hojeIso()) {\n  const pend = [];\n  if (doc.tipo === 'outro') pend.push('Tipo de documento não reconhecido');\n  if (!(doc.valor_total > 0)) pend.push('Valor total ausente ou inválido');\n  if (!doc.numero_documento) pend.push('Número do documento ausente');\n\n  const cnpj = soDigitos(doc.emissor_cnpj);\n  if (!cnpj) pend.push('CNPJ do emissor ausente');\n  else if (!cnpjValido(cnpj)) pend.push('CNPJ do emissor com dígito verificador inválido');\n  else if (['nota_fiscal', 'boleto'].includes(doc.tipo) && !fornecedores[cnpj]) {\n    pend.push('Fornecedor não cadastrado: confirme por telefone antes de pagar');\n  }\n\n  if ((doc.itens || []).length && doc.valor_total) {\n    const soma = Math.round(doc.itens.reduce((s, i) => s + i.quantidade * i.valor_unitario, 0) * 100) / 100;\n    if (Math.abs(soma - doc.valor_total) > 0.05) pend.push(`Soma dos itens (${brl(soma)}) diferente do total (${brl(doc.valor_total)})`);\n  }\n\n  const emissao = dataValida(doc.data_emissao) ? doc.data_emissao : null;\n  const venc = dataValida(doc.data_vencimento) ? doc.data_vencimento : null;\n  if (emissao && venc && venc < emissao) pend.push('Vencimento anterior à emissão');\n  if (doc.tipo === 'boleto' && venc && venc < hoje) pend.push('Boleto vencido');\n\n  if (doc.tipo === 'boleto') {\n    const info = lerLinhaDigitavel(doc.linha_digitavel, venc || hoje);\n    if (!info.valida) pend.push(`Linha digitável inválida: ${info.erro}`);\n    else {\n      if (doc.valor_total && Math.abs(info.valor - doc.valor_total) > 0.01) pend.push(`Valor na linha digitável (${brl(info.valor)}) diferente do valor do boleto`);\n      if (venc && info.vencimento && info.vencimento !== venc) pend.push('Vencimento na linha digitável diferente do impresso');\n    }\n  }\n  for (const c of doc.campos_incertos || []) pend.push(`Conferir: ${c}`);\n  return pend;\n}\n\n// ---------- Extração por regras (grátis, sem IA; entende o layout dos PDFs de exemplo) ----------\n\nfunction valorBr(t) {\n  const s = String(t ?? '').replace('R$', '').replace(/\\s/g, '');\n  if (!/^-?[\\d.]*\\d(,\\d{1,2})?$/.test(s)) return null;\n  return Number(s.replace(/\\./g, '').replace(',', '.'));\n}\n\nfunction dataIso(t) {\n  const m = /(\\d{2})\\/(\\d{2})\\/(\\d{4})/.exec(t || '');\n  return m ? `${m[3]}-${m[2]}-${m[1]}` : null;\n}\n\nfunction campo(texto, rotulos) {\n  const m = new RegExp(`^\\\\s*(?:${rotulos})\\\\s*:\\\\s*(.+?)\\\\s*$`, 'im').exec(texto);\n  return m ? m[1] : null;\n}\n\nfunction extrairPorRegras(texto) {\n  const cab = texto.slice(0, 400).toUpperCase();\n  const tipo = cab.includes('BOLETO') || cab.includes('LINHA DIGIT') ? 'boleto'\n    : cab.includes('NOTA FISCAL') ? 'nota_fiscal' : cab.includes('PEDIDO') ? 'pedido_compra' : 'outro';\n  const itens = [];\n  for (const m of texto.matchAll(/^\\s*(.+?)\\s*\\|\\s*([\\d.,]+)\\s*\\|\\s*([\\d.,]+)\\s*\\|\\s*([\\d.,]+)\\s*$/gm)) {\n    const qtd = valorBr(m[2]);\n    const unit = valorBr(m[3]);\n    if (qtd !== null && unit !== null && !m[1].toLowerCase().startsWith('descri')) itens.push({ descricao: m[1], quantidade: qtd, valor_unitario: unit });\n  }\n  const doc = {\n    tipo,\n    emissor_nome: campo(texto, 'Emitente|Cedente|Beneficiário|Beneficiario|Cliente'),\n    emissor_cnpj: soDigitos(campo(texto, 'CNPJ')) || null,\n    numero_documento: campo(texto, 'Número|Numero|N[ºo°]|Nosso número|Nosso numero'),\n    data_emissao: dataIso(campo(texto, 'Emissão|Emissao|Data do documento|Data do pedido')),\n    data_vencimento: dataIso(campo(texto, 'Vencimento|Entrega até|Entrega ate|Prazo de entrega')),\n    valor_total: valorBr(campo(texto, 'Valor total|Valor do documento|Total')),\n    linha_digitavel: soDigitos(campo(texto, 'Linha digitável|Linha digitavel')) || null,\n    itens,\n    campos_incertos: [],\n  };\n  for (const n of ['emissor_cnpj', 'numero_documento', 'valor_total']) if (doc[n] === null || doc[n] === '') doc.campos_incertos.push(n);\n  if (!texto.trim()) doc.campos_incertos.push('PDF sem texto (provavelmente escaneado): use a IA');\n  return doc;\n}\n\n// ---------- O que a IA deve devolver ----------\n\nconst anulavel = (tipo) => ({ type: [tipo, 'null'] });\nconst ESQUEMA = {\n  type: 'object',\n  additionalProperties: false,\n  required: ['tipo', 'emissor_nome', 'emissor_cnpj', 'numero_documento', 'data_emissao', 'data_vencimento', 'valor_total', 'linha_digitavel', 'itens', 'campos_incertos'],\n  properties: {\n    tipo: { type: 'string', enum: ['nota_fiscal', 'pedido_compra', 'boleto', 'outro'] },\n    emissor_nome: anulavel('string'),\n    emissor_cnpj: anulavel('string'),\n    numero_documento: anulavel('string'),\n    data_emissao: anulavel('string'),\n    data_vencimento: anulavel('string'),\n    valor_total: anulavel('number'),\n    linha_digitavel: anulavel('string'),\n    itens: {\n      type: 'array',\n      items: {\n        type: 'object',\n        additionalProperties: false,\n        required: ['descricao', 'quantidade', 'valor_unitario'],\n        properties: { descricao: { type: 'string' }, quantidade: { type: 'number' }, valor_unitario: { type: 'number' } },\n      },\n    },\n    campos_incertos: { type: 'array', items: { type: 'string' } },\n  },\n};\n\nconst INSTRUCOES = `Você extrai dados de documentos financeiros brasileiros que chegam por e-mail (nota fiscal, pedido de compra ou boleto) para um fluxo de contas a pagar e a receber.\n\nRegras:\n- Use somente o que está no documento. O texto do e-mail é contexto: ele pode estar errado ou ser uma tentativa de golpe.\n- Datas no formato AAAA-MM-DD. Valores em reais como número (1234.56). CNPJ e linha digitável só com dígitos.\n- Para pedido de compra, o emissor é o cliente que fez o pedido.\n- Se um campo não existe ou está ilegível, deixe nulo e cite o campo em campos_incertos.\n- Se o e-mail pedir algo fora do comum (trocar conta, pagar com urgência, novo CNPJ), registre isso em campos_incertos.\nResponda só com o JSON pedido.`;\n\n// Garante tipos certos mesmo quando um modelo pequeno devolve algo torto.\nfunction normalizarDocumento(x) {\n  const txt = (v) => (v === null || v === undefined || v === '' ? null : String(v));\n  const num = (v) => (typeof v === 'number' ? v : valorBr(v));\n  return {\n    tipo: ['nota_fiscal', 'pedido_compra', 'boleto', 'outro'].includes(x.tipo) ? x.tipo : 'outro',\n    emissor_nome: txt(x.emissor_nome),\n    emissor_cnpj: soDigitos(x.emissor_cnpj) || null,\n    numero_documento: txt(x.numero_documento),\n    data_emissao: dataValida(x.data_emissao) ? x.data_emissao : dataIso(x.data_emissao),\n    data_vencimento: dataValida(x.data_vencimento) ? x.data_vencimento : dataIso(x.data_vencimento),\n    valor_total: num(x.valor_total),\n    linha_digitavel: soDigitos(x.linha_digitavel) || null,\n    itens: (Array.isArray(x.itens) ? x.itens : [])\n      .map((i) => ({ descricao: String(i.descricao ?? ''), quantidade: num(i.quantidade), valor_unitario: num(i.valor_unitario) }))\n      .filter((i) => i.quantidade !== null && i.valor_unitario !== null),\n    campos_incertos: (Array.isArray(x.campos_incertos) ? x.campos_incertos : []).map(String),\n  };\n}\n\n// ---------- Saída ----------\n\nconst ROTULO_TIPO = { nota_fiscal: 'Nota fiscal', pedido_compra: 'Pedido de compra', boleto: 'Boleto', outro: 'Outro' };\nconst ROTULO_STATUS = { aguardando_aprovacao: 'Aguardando aprovação', revisar: 'Revisar antes de aprovar', aprovado: 'Aprovado', recusado: 'Recusado' };\n\nfunction linhaDaPlanilha(l) {\n  const x = l.dados;\n  return {\n    'Nº': l.id,\n    Status: ROTULO_STATUS[l.status] || l.status,\n    Tipo: ROTULO_TIPO[x.tipo] || x.tipo,\n    Emissor: x.emissor_nome || '-',\n    CNPJ: formatarCnpj(x.emissor_cnpj),\n    'Número do documento': x.numero_documento || '-',\n    Emissão: x.data_emissao || '',\n    Vencimento: x.data_vencimento || '',\n    Valor: x.valor_total ?? '',\n    Pendências: l.pendencias.join(' | '),\n    'Lido por': l.lido_por,\n    Remetente: l.email.de,\n    Assunto: l.email.assunto,\n    Arquivo: l.arquivo,\n    Decisão: l.motivo ? `${ROTULO_STATUS[l.status]}: ${l.motivo}` : (l.decidido_em ? ROTULO_STATUS[l.status] : ''),\n    'Recebido em': l.recebido_em,\n  };\n}\n\nfunction resumoDocumento(l) {\n  const x = l.dados;\n  const linhas = [\n    `Tipo: ${ROTULO_TIPO[x.tipo] || x.tipo}`,\n    `Emissor: ${x.emissor_nome || '-'} (${formatarCnpj(x.emissor_cnpj)})`,\n    `Número: ${x.numero_documento || '-'}`,\n    `Vencimento: ${x.data_vencimento || '-'}`,\n    `Valor: ${brl(x.valor_total)}`,\n  ];\n  if (l.pendencias.length) linhas.push('', 'Pontos para conferir:', ...l.pendencias.map((p) => `- ${p}`));\n  return linhas.join('\\n');\n}\n\nconst cabecalhoMime = (s) => (/^[\\x20-\\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`);\n\n// Monta um .eml simples. Nada é enviado: o arquivo vai para a pasta de saída.\nfunction montarEml({ de, para, assunto, corpo, emRespostaA }) {\n  const cab = [\n    `From: ${de}`,\n    `To: ${para}`,\n    `Subject: ${cabecalhoMime(assunto)}`,\n    `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`,\n    'MIME-Version: 1.0',\n    'Content-Type: text/plain; charset=utf-8',\n    'Content-Transfer-Encoding: 8bit',\n  ];\n  if (emRespostaA) cab.push(`In-Reply-To: ${emRespostaA}`, `References: ${emRespostaA}`);\n  return `${cab.join('\\r\\n')}\\r\\n\\r\\n${corpo.replace(/\\r?\\n/g, '\\r\\n')}\\r\\n`;\n}\n\nfunction respostaAoRemetente(l) {\n  const x = l.dados;\n  const artigo = x.tipo === 'nota_fiscal' ? 'a' : 'o';\n  const ref = `${artigo} ${(ROTULO_TIPO[x.tipo] || 'documento').toLowerCase()} ${x.numero_documento || ''}`.trim();\n  if (l.status === 'aprovado') {\n    return `Olá,\\n\\nRecebemos e aprovamos ${ref}, no valor de ${brl(x.valor_total)}${x.data_vencimento ? `, com vencimento em ${x.data_vencimento}` : ''}.\\n\\nObrigado.`;\n  }\n  return `Olá,\\n\\nNão conseguimos aprovar ${ref}.\\nMotivo: ${l.motivo}\\n\\nPode nos enviar a correção?\\n\\nObrigado.`;\n}\n\nconst pad3 = (n) => String(n).padStart(3, '0');\n\n// ---------- separar_anexos.js ----------\n// Um item por PDF anexado. E-mails sem PDF ficam registrados como ignorados.\nconst saida = [];\nconst ignorados = [];\n\n$input.all().forEach((item, idx) => {\n  const j = item.json;\n  const email = {\n    de: typeof j.from === 'string' ? j.from : (j.from?.text ?? ''),\n    assunto: j.subject ?? '',\n    corpo: String(j.textPlain ?? j.text ?? '').slice(0, 4000),\n    message_id: j.metadata?.['message-id'] ?? j.messageId ?? '',\n    data: j.date ?? '',\n  };\n  const pdfs = Object.values(item.binary ?? {}).filter((b) => b.mimeType === 'application/pdf' || /\\.pdf$/i.test(b.fileName ?? ''));\n  if (!pdfs.length) {\n    ignorados.push({ ...email, motivo: 'e-mail sem PDF anexo' });\n    return;\n  }\n  for (const b of pdfs) {\n    saida.push({\n      json: { email, arquivo: b.fileName, chave: `${email.message_id}|${b.fileName}` },\n      binary: { pdf: b },\n      pairedItem: { item: idx },\n    });\n  }\n});\n\nif (saida.length) saida[0].json._ignorados = ignorados;\nreturn saida;\n"
+      },
+      "id": "182a5e6c-5805-5370-93b6-c15aa36692fc",
+      "name": "Separar anexos PDF",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "pdf",
+        "options": {
+          "keepSource": "both"
+        }
+      },
+      "id": "130138b2-e968-53d1-9c8b-1d5f92056df8",
+      "name": "Ler texto do PDF",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        80
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Funções compartilhadas pelos nós Code do n8n.\n// O build.py cola este arquivo no começo de cada nó Code; os testes em ../testes usam o mesmo arquivo.\n\nconst soDigitos = (t) => String(t ?? '').replace(/\\D/g, '');\n\nfunction brl(v) {\n  if (v === null || v === undefined || Number.isNaN(Number(v))) return '-';\n  const [int, dec] = Number(v).toFixed(2).split('.');\n  return 'R$ ' + int.replace(/\\B(?=(\\d{3})+(?!\\d))/g, '.') + ',' + dec;\n}\n\nfunction formatarCnpj(c) {\n  const d = soDigitos(c);\n  return d.length === 14 ? `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}` : (c || '-');\n}\n\nfunction dvCnpj(base) {\n  let b = base;\n  for (const pesos of [[5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2], [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]]) {\n    const resto = pesos.reduce((s, p, i) => s + Number(b[i]) * p, 0) % 11;\n    b += resto < 2 ? '0' : String(11 - resto);\n  }\n  return b.slice(-2);\n}\n\nfunction cnpjValido(cnpj) {\n  const c = soDigitos(cnpj);\n  if (c.length !== 14 || new Set(c).size === 1) return false;\n  return dvCnpj(c.slice(0, 12)) === c.slice(12);\n}\n\nfunction mod10(num) {\n  let soma = 0;\n  [...num].reverse().forEach((d, i) => {\n    const p = Number(d) * (i % 2 === 0 ? 2 : 1);\n    soma += Math.floor(p / 10) + (p % 10);\n  });\n  return (10 - (soma % 10)) % 10;\n}\n\nfunction mod11Barras(num) {\n  let soma = 0;\n  let peso = 2;\n  for (const d of [...num].reverse()) {\n    soma += Number(d) * peso;\n    peso = peso === 9 ? 2 : peso + 1;\n  }\n  const dv = 11 - (soma % 11);\n  return [0, 10, 11].includes(dv) ? 1 : dv;\n}\n\nconst DIA = 86400000;\nconst BASE_FATOR = Date.UTC(1997, 9, 7);\n// O fator de vencimento chegou a 9999 em 21/02/2025 e recomeçou em 1000 no dia seguinte.\nconst REINICIO_FATOR = Date.UTC(2025, 1, 22);\nconst isoParaMs = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10));\nconst msParaIso = (ms) => new Date(ms).toISOString().slice(0, 10);\n\nfunction dataDoFator(fator, refIso) {\n  const ref = isoParaMs(refIso);\n  const candidatas = [-1, 0, 1].map((k) => REINICIO_FATOR + (fator - 1000 + 9000 * k) * DIA);\n  candidatas.push(BASE_FATOR + fator * DIA);\n  candidatas.sort((a, b) => Math.abs(a - ref) - Math.abs(b - ref));\n  return msParaIso(candidatas[0]);\n}\n\nfunction lerLinhaDigitavel(linha, refIso) {\n  const d = soDigitos(linha);\n  const falha = (erro) => ({ valida: false, erro, valor: null, vencimento: null });\n  if (d.length !== 47) return falha('linha digitável não tem 47 dígitos');\n  const campos = [[d.slice(0, 9), d[9]], [d.slice(10, 20), d[20]], [d.slice(21, 31), d[31]]];\n  for (let n = 0; n < 3; n++) {\n    if (mod10(campos[n][0]) !== Number(campos[n][1])) return falha(`dígito do campo ${n + 1} não confere`);\n  }\n  const barras = d.slice(0, 4) + d[32] + d.slice(33, 47) + d.slice(4, 9) + d.slice(10, 20) + d.slice(21, 31);\n  if (mod11Barras(barras.slice(0, 4) + barras.slice(5)) !== Number(barras[4])) return falha('dígito geral do boleto não confere');\n  const fator = Number(d.slice(33, 37));\n  return { valida: true, erro: null, valor: Number(d.slice(37, 47)) / 100, vencimento: fator ? dataDoFator(fator, refIso) : null };\n}\n\nconst dataValida = (s) => typeof s === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(s) && !Number.isNaN(isoParaMs(s));\nconst hojeIso = () => new Date().toISOString().slice(0, 10);\n\nconst SINAIS_DE_GOLPE = ['mudamos', 'nova conta', 'novos dados bancários', 'conta bancária', 'desconsider', 'urgente', 'hoje'];\n\nfunction alertasDoEmail(assunto, corpo) {\n  const texto = `${assunto || ''} ${corpo || ''}`.toLowerCase();\n  const achados = SINAIS_DE_GOLPE.filter((s) => texto.includes(s));\n  return achados.length >= 2 ? ['E-mail pede troca de dados bancários ou pagamento com pressa: possível golpe'] : [];\n}\n\n// Regras de negócio. A IA (ou as regras) só leem o PDF; quem decide é este código.\nfunction validar(doc, fornecedores, hoje = hojeIso()) {\n  const pend = [];\n  if (doc.tipo === 'outro') pend.push('Tipo de documento não reconhecido');\n  if (!(doc.valor_total > 0)) pend.push('Valor total ausente ou inválido');\n  if (!doc.numero_documento) pend.push('Número do documento ausente');\n\n  const cnpj = soDigitos(doc.emissor_cnpj);\n  if (!cnpj) pend.push('CNPJ do emissor ausente');\n  else if (!cnpjValido(cnpj)) pend.push('CNPJ do emissor com dígito verificador inválido');\n  else if (['nota_fiscal', 'boleto'].includes(doc.tipo) && !fornecedores[cnpj]) {\n    pend.push('Fornecedor não cadastrado: confirme por telefone antes de pagar');\n  }\n\n  if ((doc.itens || []).length && doc.valor_total) {\n    const soma = Math.round(doc.itens.reduce((s, i) => s + i.quantidade * i.valor_unitario, 0) * 100) / 100;\n    if (Math.abs(soma - doc.valor_total) > 0.05) pend.push(`Soma dos itens (${brl(soma)}) diferente do total (${brl(doc.valor_total)})`);\n  }\n\n  const emissao = dataValida(doc.data_emissao) ? doc.data_emissao : null;\n  const venc = dataValida(doc.data_vencimento) ? doc.data_vencimento : null;\n  if (emissao && venc && venc < emissao) pend.push('Vencimento anterior à emissão');\n  if (doc.tipo === 'boleto' && venc && venc < hoje) pend.push('Boleto vencido');\n\n  if (doc.tipo === 'boleto') {\n    const info = lerLinhaDigitavel(doc.linha_digitavel, venc || hoje);\n    if (!info.valida) pend.push(`Linha digitável inválida: ${info.erro}`);\n    else {\n      if (doc.valor_total && Math.abs(info.valor - doc.valor_total) > 0.01) pend.push(`Valor na linha digitável (${brl(info.valor)}) diferente do valor do boleto`);\n      if (venc && info.vencimento && info.vencimento !== venc) pend.push('Vencimento na linha digitável diferente do impresso');\n    }\n  }\n  for (const c of doc.campos_incertos || []) pend.push(`Conferir: ${c}`);\n  return pend;\n}\n\n// ---------- Extração por regras (grátis, sem IA; entende o layout dos PDFs de exemplo) ----------\n\nfunction valorBr(t) {\n  const s = String(t ?? '').replace('R$', '').replace(/\\s/g, '');\n  if (!/^-?[\\d.]*\\d(,\\d{1,2})?$/.test(s)) return null;\n  return Number(s.replace(/\\./g, '').replace(',', '.'));\n}\n\nfunction dataIso(t) {\n  const m = /(\\d{2})\\/(\\d{2})\\/(\\d{4})/.exec(t || '');\n  return m ? `${m[3]}-${m[2]}-${m[1]}` : null;\n}\n\nfunction campo(texto, rotulos) {\n  const m = new RegExp(`^\\\\s*(?:${rotulos})\\\\s*:\\\\s*(.+?)\\\\s*$`, 'im').exec(texto);\n  return m ? m[1] : null;\n}\n\nfunction extrairPorRegras(texto) {\n  const cab = texto.slice(0, 400).toUpperCase();\n  const tipo = cab.includes('BOLETO') || cab.includes('LINHA DIGIT') ? 'boleto'\n    : cab.includes('NOTA FISCAL') ? 'nota_fiscal' : cab.includes('PEDIDO') ? 'pedido_compra' : 'outro';\n  const itens = [];\n  for (const m of texto.matchAll(/^\\s*(.+?)\\s*\\|\\s*([\\d.,]+)\\s*\\|\\s*([\\d.,]+)\\s*\\|\\s*([\\d.,]+)\\s*$/gm)) {\n    const qtd = valorBr(m[2]);\n    const unit = valorBr(m[3]);\n    if (qtd !== null && unit !== null && !m[1].toLowerCase().startsWith('descri')) itens.push({ descricao: m[1], quantidade: qtd, valor_unitario: unit });\n  }\n  const doc = {\n    tipo,\n    emissor_nome: campo(texto, 'Emitente|Cedente|Beneficiário|Beneficiario|Cliente'),\n    emissor_cnpj: soDigitos(campo(texto, 'CNPJ')) || null,\n    numero_documento: campo(texto, 'Número|Numero|N[ºo°]|Nosso número|Nosso numero'),\n    data_emissao: dataIso(campo(texto, 'Emissão|Emissao|Data do documento|Data do pedido')),\n    data_vencimento: dataIso(campo(texto, 'Vencimento|Entrega até|Entrega ate|Prazo de entrega')),\n    valor_total: valorBr(campo(texto, 'Valor total|Valor do documento|Total')),\n    linha_digitavel: soDigitos(campo(texto, 'Linha digitável|Linha digitavel')) || null,\n    itens,\n    campos_incertos: [],\n  };\n  for (const n of ['emissor_cnpj', 'numero_documento', 'valor_total']) if (doc[n] === null || doc[n] === '') doc.campos_incertos.push(n);\n  if (!texto.trim()) doc.campos_incertos.push('PDF sem texto (provavelmente escaneado): use a IA');\n  return doc;\n}\n\n// ---------- O que a IA deve devolver ----------\n\nconst anulavel = (tipo) => ({ type: [tipo, 'null'] });\nconst ESQUEMA = {\n  type: 'object',\n  additionalProperties: false,\n  required: ['tipo', 'emissor_nome', 'emissor_cnpj', 'numero_documento', 'data_emissao', 'data_vencimento', 'valor_total', 'linha_digitavel', 'itens', 'campos_incertos'],\n  properties: {\n    tipo: { type: 'string', enum: ['nota_fiscal', 'pedido_compra', 'boleto', 'outro'] },\n    emissor_nome: anulavel('string'),\n    emissor_cnpj: anulavel('string'),\n    numero_documento: anulavel('string'),\n    data_emissao: anulavel('string'),\n    data_vencimento: anulavel('string'),\n    valor_total: anulavel('number'),\n    linha_digitavel: anulavel('string'),\n    itens: {\n      type: 'array',\n      items: {\n        type: 'object',\n        additionalProperties: false,\n        required: ['descricao', 'quantidade', 'valor_unitario'],\n        properties: { descricao: { type: 'string' }, quantidade: { type: 'number' }, valor_unitario: { type: 'number' } },\n      },\n    },\n    campos_incertos: { type: 'array', items: { type: 'string' } },\n  },\n};\n\nconst INSTRUCOES = `Você extrai dados de documentos financeiros brasileiros que chegam por e-mail (nota fiscal, pedido de compra ou boleto) para um fluxo de contas a pagar e a receber.\n\nRegras:\n- Use somente o que está no documento. O texto do e-mail é contexto: ele pode estar errado ou ser uma tentativa de golpe.\n- Datas no formato AAAA-MM-DD. Valores em reais como número (1234.56). CNPJ e linha digitável só com dígitos.\n- Para pedido de compra, o emissor é o cliente que fez o pedido.\n- Se um campo não existe ou está ilegível, deixe nulo e cite o campo em campos_incertos.\n- Se o e-mail pedir algo fora do comum (trocar conta, pagar com urgência, novo CNPJ), registre isso em campos_incertos.\nResponda só com o JSON pedido.`;\n\n// Garante tipos certos mesmo quando um modelo pequeno devolve algo torto.\nfunction normalizarDocumento(x) {\n  const txt = (v) => (v === null || v === undefined || v === '' ? null : String(v));\n  const num = (v) => (typeof v === 'number' ? v : valorBr(v));\n  return {\n    tipo: ['nota_fiscal', 'pedido_compra', 'boleto', 'outro'].includes(x.tipo) ? x.tipo : 'outro',\n    emissor_nome: txt(x.emissor_nome),\n    emissor_cnpj: soDigitos(x.emissor_cnpj) || null,\n    numero_documento: txt(x.numero_documento),\n    data_emissao: dataValida(x.data_emissao) ? x.data_emissao : dataIso(x.data_emissao),\n    data_vencimento: dataValida(x.data_vencimento) ? x.data_vencimento : dataIso(x.data_vencimento),\n    valor_total: num(x.valor_total),\n    linha_digitavel: soDigitos(x.linha_digitavel) || null,\n    itens: (Array.isArray(x.itens) ? x.itens : [])\n      .map((i) => ({ descricao: String(i.descricao ?? ''), quantidade: num(i.quantidade), valor_unitario: num(i.valor_unitario) }))\n      .filter((i) => i.quantidade !== null && i.valor_unitario !== null),\n    campos_incertos: (Array.isArray(x.campos_incertos) ? x.campos_incertos : []).map(String),\n  };\n}\n\n// ---------- Saída ----------\n\nconst ROTULO_TIPO = { nota_fiscal: 'Nota fiscal', pedido_compra: 'Pedido de compra', boleto: 'Boleto', outro: 'Outro' };\nconst ROTULO_STATUS = { aguardando_aprovacao: 'Aguardando aprovação', revisar: 'Revisar antes de aprovar', aprovado: 'Aprovado', recusado: 'Recusado' };\n\nfunction linhaDaPlanilha(l) {\n  const x = l.dados;\n  return {\n    'Nº': l.id,\n    Status: ROTULO_STATUS[l.status] || l.status,\n    Tipo: ROTULO_TIPO[x.tipo] || x.tipo,\n    Emissor: x.emissor_nome || '-',\n    CNPJ: formatarCnpj(x.emissor_cnpj),\n    'Número do documento': x.numero_documento || '-',\n    Emissão: x.data_emissao || '',\n    Vencimento: x.data_vencimento || '',\n    Valor: x.valor_total ?? '',\n    Pendências: l.pendencias.join(' | '),\n    'Lido por': l.lido_por,\n    Remetente: l.email.de,\n    Assunto: l.email.assunto,\n    Arquivo: l.arquivo,\n    Decisão: l.motivo ? `${ROTULO_STATUS[l.status]}: ${l.motivo}` : (l.decidido_em ? ROTULO_STATUS[l.status] : ''),\n    'Recebido em': l.recebido_em,\n  };\n}\n\nfunction resumoDocumento(l) {\n  const x = l.dados;\n  const linhas = [\n    `Tipo: ${ROTULO_TIPO[x.tipo] || x.tipo}`,\n    `Emissor: ${x.emissor_nome || '-'} (${formatarCnpj(x.emissor_cnpj)})`,\n    `Número: ${x.numero_documento || '-'}`,\n    `Vencimento: ${x.data_vencimento || '-'}`,\n    `Valor: ${brl(x.valor_total)}`,\n  ];\n  if (l.pendencias.length) linhas.push('', 'Pontos para conferir:', ...l.pendencias.map((p) => `- ${p}`));\n  return linhas.join('\\n');\n}\n\nconst cabecalhoMime = (s) => (/^[\\x20-\\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`);\n\n// Monta um .eml simples. Nada é enviado: o arquivo vai para a pasta de saída.\nfunction montarEml({ de, para, assunto, corpo, emRespostaA }) {\n  const cab = [\n    `From: ${de}`,\n    `To: ${para}`,\n    `Subject: ${cabecalhoMime(assunto)}`,\n    `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`,\n    'MIME-Version: 1.0',\n    'Content-Type: text/plain; charset=utf-8',\n    'Content-Transfer-Encoding: 8bit',\n  ];\n  if (emRespostaA) cab.push(`In-Reply-To: ${emRespostaA}`, `References: ${emRespostaA}`);\n  return `${cab.join('\\r\\n')}\\r\\n\\r\\n${corpo.replace(/\\r?\\n/g, '\\r\\n')}\\r\\n`;\n}\n\nfunction respostaAoRemetente(l) {\n  const x = l.dados;\n  const artigo = x.tipo === 'nota_fiscal' ? 'a' : 'o';\n  const ref = `${artigo} ${(ROTULO_TIPO[x.tipo] || 'documento').toLowerCase()} ${x.numero_documento || ''}`.trim();\n  if (l.status === 'aprovado') {\n    return `Olá,\\n\\nRecebemos e aprovamos ${ref}, no valor de ${brl(x.valor_total)}${x.data_vencimento ? `, com vencimento em ${x.data_vencimento}` : ''}.\\n\\nObrigado.`;\n  }\n  return `Olá,\\n\\nNão conseguimos aprovar ${ref}.\\nMotivo: ${l.motivo}\\n\\nPode nos enviar a correção?\\n\\nObrigado.`;\n}\n\nconst pad3 = (n) => String(n).padStart(3, '0');\n\n// ---------- preparar_pedido.js ----------\n// Monta o pedido para a IA escolhida em \"Configuração\".\n// Ollama recebe o texto do PDF; o Claude recebe o PDF inteiro (lê também PDF escaneado).\nconst cfg = $('Configuração').first().json;\nconst saida = [];\nconst itens = $input.all();\n\nfor (let i = 0; i < itens.length; i++) {\n  const j = itens[i].json;\n  const texto = String(j.text ?? '').slice(0, 30000);\n  const contexto = `Assunto do e-mail: ${j.email.assunto}\\n\\nCorpo do e-mail:\\n${j.email.corpo}`;\n  const novo = { email: j.email, arquivo: j.arquivo, chave: j.chave, texto, erro_pdf: j.error ?? null };\n  if (j._ignorados) novo._ignorados = j._ignorados;\n\n  if (cfg.provedor === 'ollama') {\n    novo.pedido = {\n      model: cfg.ollama_modelo,\n      stream: false,\n      format: ESQUEMA,\n      options: { temperature: 0 },\n      messages: [\n        { role: 'system', content: INSTRUCOES },\n        { role: 'user', content: `${contexto}\\n\\nTexto extraído do PDF:\\n${texto}` },\n      ],\n    };\n  } else if (cfg.provedor === 'claude') {\n    const pdf = await this.helpers.getBinaryDataBuffer(i, 'pdf');\n    novo.pedido = {\n      model: cfg.claude_modelo,\n      max_tokens: 16000,\n      system: INSTRUCOES,\n      // Extração é uma tarefa simples: esforço baixo gasta menos e responde mais rápido.\n      output_config: { effort: 'low', format: { type: 'json_schema', schema: ESQUEMA } },\n      // Se o modelo recusar por política, a API tenta o modelo reserva na mesma chamada.\n      fallbacks: 'default',\n      messages: [{\n        role: 'user',\n        content: [\n          { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdf.toString('base64') } },\n          { type: 'text', text: contexto },\n        ],\n      }],\n    };\n  }\n  saida.push({ json: novo, binary: itens[i].binary, pairedItem: { item: i } });\n}\nreturn saida;\n"
+      },
+      "id": "17055395-9177-59cb-aa57-be4b1441b4c7",
+      "name": "Preparar pedido à IA",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "df1ed548-52d2-554d-9cee-3b10d1e8a697",
+                    "leftValue": "={{ $('Configuração').first().json.provedor }}",
+                    "rightValue": "ollama",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Ollama (grátis)"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "fc1bc1e6-d020-5d6b-a150-0bdd9ce61bff",
+                    "leftValue": "={{ $('Configuração').first().json.provedor }}",
+                    "rightValue": "claude",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Claude"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Regras (sem IA)"
+        }
+      },
+      "id": "af55a253-a8e7-54e4-a1e9-42279ea80fee",
+      "name": "Qual leitor?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1320,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Configuração').first().json.ollama_url }}/api/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.pedido) }}",
+        "options": {
+          "timeout": 600000
+        }
+      },
+      "id": "35ecfdc2-b7ef-5cef-bc6c-218cda66ba55",
+      "name": "Perguntar ao Ollama",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        -80
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "anthropic-beta",
+              "value": "server-side-fallback-2026-07-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.pedido) }}",
+        "options": {
+          "timeout": 600000
+        }
+      },
+      "id": "cd981189-4a0f-51a6-b0ec-4aa61fedf9bd",
+      "name": "Perguntar ao Claude",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        80
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Funções compartilhadas pelos nós Code do n8n.\n// O build.py cola este arquivo no começo de cada nó Code; os testes em ../testes usam o mesmo arquivo.\n\nconst soDigitos = (t) => String(t ?? '').replace(/\\D/g, '');\n\nfunction brl(v) {\n  if (v === null || v === undefined || Number.isNaN(Number(v))) return '-';\n  const [int, dec] = Number(v).toFixed(2).split('.');\n  return 'R$ ' + int.replace(/\\B(?=(\\d{3})+(?!\\d))/g, '.') + ',' + dec;\n}\n\nfunction formatarCnpj(c) {\n  const d = soDigitos(c);\n  return d.length === 14 ? `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}` : (c || '-');\n}\n\nfunction dvCnpj(base) {\n  let b = base;\n  for (const pesos of [[5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2], [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]]) {\n    const resto = pesos.reduce((s, p, i) => s + Number(b[i]) * p, 0) % 11;\n    b += resto < 2 ? '0' : String(11 - resto);\n  }\n  return b.slice(-2);\n}\n\nfunction cnpjValido(cnpj) {\n  const c = soDigitos(cnpj);\n  if (c.length !== 14 || new Set(c).size === 1) return false;\n  return dvCnpj(c.slice(0, 12)) === c.slice(12);\n}\n\nfunction mod10(num) {\n  let soma = 0;\n  [...num].reverse().forEach((d, i) => {\n    const p = Number(d) * (i % 2 === 0 ? 2 : 1);\n    soma += Math.floor(p / 10) + (p % 10);\n  });\n  return (10 - (soma % 10)) % 10;\n}\n\nfunction mod11Barras(num) {\n  let soma = 0;\n  let peso = 2;\n  for (const d of [...num].reverse()) {\n    soma += Number(d) * peso;\n    peso = peso === 9 ? 2 : peso + 1;\n  }\n  const dv = 11 - (soma % 11);\n  return [0, 10, 11].includes(dv) ? 1 : dv;\n}\n\nconst DIA = 86400000;\nconst BASE_FATOR = Date.UTC(1997, 9, 7);\n// O fator de vencimento chegou a 9999 em 21/02/2025 e recomeçou em 1000 no dia seguinte.\nconst REINICIO_FATOR = Date.UTC(2025, 1, 22);\nconst isoParaMs = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10));\nconst msParaIso = (ms) => new Date(ms).toISOString().slice(0, 10);\n\nfunction dataDoFator(fator, refIso) {\n  const ref = isoParaMs(refIso);\n  const candidatas = [-1, 0, 1].map((k) => REINICIO_FATOR + (fator - 1000 + 9000 * k) * DIA);\n  candidatas.push(BASE_FATOR + fator * DIA);\n  candidatas.sort((a, b) => Math.abs(a - ref) - Math.abs(b - ref));\n  return msParaIso(candidatas[0]);\n}\n\nfunction lerLinhaDigitavel(linha, refIso) {\n  const d = soDigitos(linha);\n  const falha = (erro) => ({ valida: false, erro, valor: null, vencimento: null });\n  if (d.length !== 47) return falha('linha digitável não tem 47 dígitos');\n  const campos = [[d.slice(0, 9), d[9]], [d.slice(10, 20), d[20]], [d.slice(21, 31), d[31]]];\n  for (let n = 0; n < 3; n++) {\n    if (mod10(campos[n][0]) !== Number(campos[n][1])) return falha(`dígito do campo ${n + 1} não confere`);\n  }\n  const barras = d.slice(0, 4) + d[32] + d.slice(33, 47) + d.slice(4, 9) + d.slice(10, 20) + d.slice(21, 31);\n  if (mod11Barras(barras.slice(0, 4) + barras.slice(5)) !== Number(barras[4])) return falha('dígito geral do boleto não confere');\n  const fator = Number(d.slice(33, 37));\n  return { valida: true, erro: null, valor: Number(d.slice(37, 47)) / 100, vencimento: fator ? dataDoFator(fator, refIso) : null };\n}\n\nconst dataValida = (s) => typeof s === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(s) && !Number.isNaN(isoParaMs(s));\nconst hojeIso = () => new Date().toISOString().slice(0, 10);\n\nconst SINAIS_DE_GOLPE = ['mudamos', 'nova conta', 'novos dados bancários', 'conta bancária', 'desconsider', 'urgente', 'hoje'];\n\nfunction alertasDoEmail(assunto, corpo) {\n  const texto = `${assunto || ''} ${corpo || ''}`.toLowerCase();\n  const achados = SINAIS_DE_GOLPE.filter((s) => texto.includes(s));\n  return achados.length >= 2 ? ['E-mail pede troca de dados bancários ou pagamento com pressa: possível golpe'] : [];\n}\n\n// Regras de negócio. A IA (ou as regras) só leem o PDF; quem decide é este código.\nfunction validar(doc, fornecedores, hoje = hojeIso()) {\n  const pend = [];\n  if (doc.tipo === 'outro') pend.push('Tipo de documento não reconhecido');\n  if (!(doc.valor_total > 0)) pend.push('Valor total ausente ou inválido');\n  if (!doc.numero_documento) pend.push('Número do documento ausente');\n\n  const cnpj = soDigitos(doc.emissor_cnpj);\n  if (!cnpj) pend.push('CNPJ do emissor ausente');\n  else if (!cnpjValido(cnpj)) pend.push('CNPJ do emissor com dígito verificador inválido');\n  else if (['nota_fiscal', 'boleto'].includes(doc.tipo) && !fornecedores[cnpj]) {\n    pend.push('Fornecedor não cadastrado: confirme por telefone antes de pagar');\n  }\n\n  if ((doc.itens || []).length && doc.valor_total) {\n    const soma = Math.round(doc.itens.reduce((s, i) => s + i.quantidade * i.valor_unitario, 0) * 100) / 100;\n    if (Math.abs(soma - doc.valor_total) > 0.05) pend.push(`Soma dos itens (${brl(soma)}) diferente do total (${brl(doc.valor_total)})`);\n  }\n\n  const emissao = dataValida(doc.data_emissao) ? doc.data_emissao : null;\n  const venc = dataValida(doc.data_vencimento) ? doc.data_vencimento : null;\n  if (emissao && venc && venc < emissao) pend.push('Vencimento anterior à emissão');\n  if (doc.tipo === 'boleto' && venc && venc < hoje) pend.push('Boleto vencido');\n\n  if (doc.tipo === 'boleto') {\n    const info = lerLinhaDigitavel(doc.linha_digitavel, venc || hoje);\n    if (!info.valida) pend.push(`Linha digitável inválida: ${info.erro}`);\n    else {\n      if (doc.valor_total && Math.abs(info.valor - doc.valor_total) > 0.01) pend.push(`Valor na linha digitável (${brl(info.valor)}) diferente do valor do boleto`);\n      if (venc && info.vencimento && info.vencimento !== venc) pend.push('Vencimento na linha digitável diferente do impresso');\n    }\n  }\n  for (const c of doc.campos_incertos || []) pend.push(`Conferir: ${c}`);\n  return pend;\n}\n\n// ---------- Extração por regras (grátis, sem IA; entende o layout dos PDFs de exemplo) ----------\n\nfunction valorBr(t) {\n  const s = String(t ?? '').replace('R$', '').replace(/\\s/g, '');\n  if (!/^-?[\\d.]*\\d(,\\d{1,2})?$/.test(s)) return null;\n  return Number(s.replace(/\\./g, '').replace(',', '.'));\n}\n\nfunction dataIso(t) {\n  const m = /(\\d{2})\\/(\\d{2})\\/(\\d{4})/.exec(t || '');\n  return m ? `${m[3]}-${m[2]}-${m[1]}` : null;\n}\n\nfunction campo(texto, rotulos) {\n  const m = new RegExp(`^\\\\s*(?:${rotulos})\\\\s*:\\\\s*(.+?)\\\\s*$`, 'im').exec(texto);\n  return m ? m[1] : null;\n}\n\nfunction extrairPorRegras(texto) {\n  const cab = texto.slice(0, 400).toUpperCase();\n  const tipo = cab.includes('BOLETO') || cab.includes('LINHA DIGIT') ? 'boleto'\n    : cab.includes('NOTA FISCAL') ? 'nota_fiscal' : cab.includes('PEDIDO') ? 'pedido_compra' : 'outro';\n  const itens = [];\n  for (const m of texto.matchAll(/^\\s*(.+?)\\s*\\|\\s*([\\d.,]+)\\s*\\|\\s*([\\d.,]+)\\s*\\|\\s*([\\d.,]+)\\s*$/gm)) {\n    const qtd = valorBr(m[2]);\n    const unit = valorBr(m[3]);\n    if (qtd !== null && unit !== null && !m[1].toLowerCase().startsWith('descri')) itens.push({ descricao: m[1], quantidade: qtd, valor_unitario: unit });\n  }\n  const doc = {\n    tipo,\n    emissor_nome: campo(texto, 'Emitente|Cedente|Beneficiário|Beneficiario|Cliente'),\n    emissor_cnpj: soDigitos(campo(texto, 'CNPJ')) || null,\n    numero_documento: campo(texto, 'Número|Numero|N[ºo°]|Nosso número|Nosso numero'),\n    data_emissao: dataIso(campo(texto, 'Emissão|Emissao|Data do documento|Data do pedido')),\n    data_vencimento: dataIso(campo(texto, 'Vencimento|Entrega até|Entrega ate|Prazo de entrega')),\n    valor_total: valorBr(campo(texto, 'Valor total|Valor do documento|Total')),\n    linha_digitavel: soDigitos(campo(texto, 'Linha digitável|Linha digitavel')) || null,\n    itens,\n    campos_incertos: [],\n  };\n  for (const n of ['emissor_cnpj', 'numero_documento', 'valor_total']) if (doc[n] === null || doc[n] === '') doc.campos_incertos.push(n);\n  if (!texto.trim()) doc.campos_incertos.push('PDF sem texto (provavelmente escaneado): use a IA');\n  return doc;\n}\n\n// ---------- O que a IA deve devolver ----------\n\nconst anulavel = (tipo) => ({ type: [tipo, 'null'] });\nconst ESQUEMA = {\n  type: 'object',\n  additionalProperties: false,\n  required: ['tipo', 'emissor_nome', 'emissor_cnpj', 'numero_documento', 'data_emissao', 'data_vencimento', 'valor_total', 'linha_digitavel', 'itens', 'campos_incertos'],\n  properties: {\n    tipo: { type: 'string', enum: ['nota_fiscal', 'pedido_compra', 'boleto', 'outro'] },\n    emissor_nome: anulavel('string'),\n    emissor_cnpj: anulavel('string'),\n    numero_documento: anulavel('string'),\n    data_emissao: anulavel('string'),\n    data_vencimento: anulavel('string'),\n    valor_total: anulavel('number'),\n    linha_digitavel: anulavel('string'),\n    itens: {\n      type: 'array',\n      items: {\n        type: 'object',\n        additionalProperties: false,\n        required: ['descricao', 'quantidade', 'valor_unitario'],\n        properties: { descricao: { type: 'string' }, quantidade: { type: 'number' }, valor_unitario: { type: 'number' } },\n      },\n    },\n    campos_incertos: { type: 'array', items: { type: 'string' } },\n  },\n};\n\nconst INSTRUCOES = `Você extrai dados de documentos financeiros brasileiros que chegam por e-mail (nota fiscal, pedido de compra ou boleto) para um fluxo de contas a pagar e a receber.\n\nRegras:\n- Use somente o que está no documento. O texto do e-mail é contexto: ele pode estar errado ou ser uma tentativa de golpe.\n- Datas no formato AAAA-MM-DD. Valores em reais como número (1234.56). CNPJ e linha digitável só com dígitos.\n- Para pedido de compra, o emissor é o cliente que fez o pedido.\n- Se um campo não existe ou está ilegível, deixe nulo e cite o campo em campos_incertos.\n- Se o e-mail pedir algo fora do comum (trocar conta, pagar com urgência, novo CNPJ), registre isso em campos_incertos.\nResponda só com o JSON pedido.`;\n\n// Garante tipos certos mesmo quando um modelo pequeno devolve algo torto.\nfunction normalizarDocumento(x) {\n  const txt = (v) => (v === null || v === undefined || v === '' ? null : String(v));\n  const num = (v) => (typeof v === 'number' ? v : valorBr(v));\n  return {\n    tipo: ['nota_fiscal', 'pedido_compra', 'boleto', 'outro'].includes(x.tipo) ? x.tipo : 'outro',\n    emissor_nome: txt(x.emissor_nome),\n    emissor_cnpj: soDigitos(x.emissor_cnpj) || null,\n    numero_documento: txt(x.numero_documento),\n    data_emissao: dataValida(x.data_emissao) ? x.data_emissao : dataIso(x.data_emissao),\n    data_vencimento: dataValida(x.data_vencimento) ? x.data_vencimento : dataIso(x.data_vencimento),\n    valor_total: num(x.valor_total),\n    linha_digitavel: soDigitos(x.linha_digitavel) || null,\n    itens: (Array.isArray(x.itens) ? x.itens : [])\n      .map((i) => ({ descricao: String(i.descricao ?? ''), quantidade: num(i.quantidade), valor_unitario: num(i.valor_unitario) }))\n      .filter((i) => i.quantidade !== null && i.valor_unitario !== null),\n    campos_incertos: (Array.isArray(x.campos_incertos) ? x.campos_incertos : []).map(String),\n  };\n}\n\n// ---------- Saída ----------\n\nconst ROTULO_TIPO = { nota_fiscal: 'Nota fiscal', pedido_compra: 'Pedido de compra', boleto: 'Boleto', outro: 'Outro' };\nconst ROTULO_STATUS = { aguardando_aprovacao: 'Aguardando aprovação', revisar: 'Revisar antes de aprovar', aprovado: 'Aprovado', recusado: 'Recusado' };\n\nfunction linhaDaPlanilha(l) {\n  const x = l.dados;\n  return {\n    'Nº': l.id,\n    Status: ROTULO_STATUS[l.status] || l.status,\n    Tipo: ROTULO_TIPO[x.tipo] || x.tipo,\n    Emissor: x.emissor_nome || '-',\n    CNPJ: formatarCnpj(x.emissor_cnpj),\n    'Número do documento': x.numero_documento || '-',\n    Emissão: x.data_emissao || '',\n    Vencimento: x.data_vencimento || '',\n    Valor: x.valor_total ?? '',\n    Pendências: l.pendencias.join(' | '),\n    'Lido por': l.lido_por,\n    Remetente: l.email.de,\n    Assunto: l.email.assunto,\n    Arquivo: l.arquivo,\n    Decisão: l.motivo ? `${ROTULO_STATUS[l.status]}: ${l.motivo}` : (l.decidido_em ? ROTULO_STATUS[l.status] : ''),\n    'Recebido em': l.recebido_em,\n  };\n}\n\nfunction resumoDocumento(l) {\n  const x = l.dados;\n  const linhas = [\n    `Tipo: ${ROTULO_TIPO[x.tipo] || x.tipo}`,\n    `Emissor: ${x.emissor_nome || '-'} (${formatarCnpj(x.emissor_cnpj)})`,\n    `Número: ${x.numero_documento || '-'}`,\n    `Vencimento: ${x.data_vencimento || '-'}`,\n    `Valor: ${brl(x.valor_total)}`,\n  ];\n  if (l.pendencias.length) linhas.push('', 'Pontos para conferir:', ...l.pendencias.map((p) => `- ${p}`));\n  return linhas.join('\\n');\n}\n\nconst cabecalhoMime = (s) => (/^[\\x20-\\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`);\n\n// Monta um .eml simples. Nada é enviado: o arquivo vai para a pasta de saída.\nfunction montarEml({ de, para, assunto, corpo, emRespostaA }) {\n  const cab = [\n    `From: ${de}`,\n    `To: ${para}`,\n    `Subject: ${cabecalhoMime(assunto)}`,\n    `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`,\n    'MIME-Version: 1.0',\n    'Content-Type: text/plain; charset=utf-8',\n    'Content-Transfer-Encoding: 8bit',\n  ];\n  if (emRespostaA) cab.push(`In-Reply-To: ${emRespostaA}`, `References: ${emRespostaA}`);\n  return `${cab.join('\\r\\n')}\\r\\n\\r\\n${corpo.replace(/\\r?\\n/g, '\\r\\n')}\\r\\n`;\n}\n\nfunction respostaAoRemetente(l) {\n  const x = l.dados;\n  const artigo = x.tipo === 'nota_fiscal' ? 'a' : 'o';\n  const ref = `${artigo} ${(ROTULO_TIPO[x.tipo] || 'documento').toLowerCase()} ${x.numero_documento || ''}`.trim();\n  if (l.status === 'aprovado') {\n    return `Olá,\\n\\nRecebemos e aprovamos ${ref}, no valor de ${brl(x.valor_total)}${x.data_vencimento ? `, com vencimento em ${x.data_vencimento}` : ''}.\\n\\nObrigado.`;\n  }\n  return `Olá,\\n\\nNão conseguimos aprovar ${ref}.\\nMotivo: ${l.motivo}\\n\\nPode nos enviar a correção?\\n\\nObrigado.`;\n}\n\nconst pad3 = (n) => String(n).padStart(3, '0');\n\n// ---------- conferir.js ----------\n// Lê a resposta da IA (ou usa as regras) e aplica as conferências de negócio.\n// Se a IA falhar, o documento é lido por regras e marcado para conferência.\nconst cfg = $('Configuração').first().json;\nconst pedidos = $('Preparar pedido à IA').all();\n\nfunction lerResposta(r) {\n  if (cfg.provedor === 'ollama') {\n    if (r.error) throw new Error(r.error.message ?? 'Ollama não respondeu');\n    return { doc: normalizarDocumento(JSON.parse(r.message.content)), lido_por: `Ollama (${cfg.ollama_modelo})` };\n  }\n  if (cfg.provedor === 'claude') {\n    if (r.error) throw new Error(r.error.message ?? 'Claude não respondeu');\n    if (r.stop_reason === 'refusal') throw new Error('o modelo recusou o documento');\n    if (r.stop_reason === 'max_tokens') throw new Error('resposta incompleta');\n    const bloco = (r.content ?? []).find((b) => b.type === 'text');\n    return { doc: normalizarDocumento(JSON.parse(bloco.text)), lido_por: `Claude (${r.model})` };\n  }\n  return null;\n}\n\nreturn $input.all().map((item, i) => {\n  const p = pedidos[i].json;\n  let doc;\n  let lido_por;\n  try {\n    const lido = lerResposta(item.json);\n    if (lido) ({ doc, lido_por } = lido);\n  } catch (e) {\n    doc = extrairPorRegras(p.texto);\n    doc.campos_incertos.push(`IA indisponível (${e.message}); lido por regras`);\n    lido_por = 'Regras (plano B)';\n  }\n  if (!doc) {\n    doc = extrairPorRegras(p.texto);\n    lido_por = 'Regras';\n  }\n  if (p.erro_pdf) doc.campos_incertos.push(`não foi possível ler o PDF (${p.erro_pdf})`);\n  const pendencias = [...validar(doc, cfg.fornecedores), ...alertasDoEmail(p.email.assunto, p.email.corpo)];\n  const json = { email: p.email, arquivo: p.arquivo, chave: p.chave, dados: doc, pendencias, lido_por };\n  return { json, pairedItem: { item: i } };\n});\n"
+      },
+      "id": "b0159bd0-edbd-5d33-a028-8530cdead337",
+      "name": "Ler resposta e conferir",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1800,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "fileSelector": "={{ $('Configuração').first().json.pasta }}/saida/lancamentos.json",
+        "options": {}
+      },
+      "id": "32352065-846d-5416-95dd-366cff1b56d8",
+      "name": "Ler lançamentos salvos",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        2020,
+        80
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "fromJson",
+        "options": {}
+      },
+      "id": "89b2d507-2dee-5b1a-b8aa-f52bb686e89d",
+      "name": "Abrir JSON salvo",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        2240,
+        80
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Funções compartilhadas pelos nós Code do n8n.\n// O build.py cola este arquivo no começo de cada nó Code; os testes em ../testes usam o mesmo arquivo.\n\nconst soDigitos = (t) => String(t ?? '').replace(/\\D/g, '');\n\nfunction brl(v) {\n  if (v === null || v === undefined || Number.isNaN(Number(v))) return '-';\n  const [int, dec] = Number(v).toFixed(2).split('.');\n  return 'R$ ' + int.replace(/\\B(?=(\\d{3})+(?!\\d))/g, '.') + ',' + dec;\n}\n\nfunction formatarCnpj(c) {\n  const d = soDigitos(c);\n  return d.length === 14 ? `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}` : (c || '-');\n}\n\nfunction dvCnpj(base) {\n  let b = base;\n  for (const pesos of [[5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2], [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]]) {\n    const resto = pesos.reduce((s, p, i) => s + Number(b[i]) * p, 0) % 11;\n    b += resto < 2 ? '0' : String(11 - resto);\n  }\n  return b.slice(-2);\n}\n\nfunction cnpjValido(cnpj) {\n  const c = soDigitos(cnpj);\n  if (c.length !== 14 || new Set(c).size === 1) return false;\n  return dvCnpj(c.slice(0, 12)) === c.slice(12);\n}\n\nfunction mod10(num) {\n  let soma = 0;\n  [...num].reverse().forEach((d, i) => {\n    const p = Number(d) * (i % 2 === 0 ? 2 : 1);\n    soma += Math.floor(p / 10) + (p % 10);\n  });\n  return (10 - (soma % 10)) % 10;\n}\n\nfunction mod11Barras(num) {\n  let soma = 0;\n  let peso = 2;\n  for (const d of [...num].reverse()) {\n    soma += Number(d) * peso;\n    peso = peso === 9 ? 2 : peso + 1;\n  }\n  const dv = 11 - (soma % 11);\n  return [0, 10, 11].includes(dv) ? 1 : dv;\n}\n\nconst DIA = 86400000;\nconst BASE_FATOR = Date.UTC(1997, 9, 7);\n// O fator de vencimento chegou a 9999 em 21/02/2025 e recomeçou em 1000 no dia seguinte.\nconst REINICIO_FATOR = Date.UTC(2025, 1, 22);\nconst isoParaMs = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10));\nconst msParaIso = (ms) => new Date(ms).toISOString().slice(0, 10);\n\nfunction dataDoFator(fator, refIso) {\n  const ref = isoParaMs(refIso);\n  const candidatas = [-1, 0, 1].map((k) => REINICIO_FATOR + (fator - 1000 + 9000 * k) * DIA);\n  candidatas.push(BASE_FATOR + fator * DIA);\n  candidatas.sort((a, b) => Math.abs(a - ref) - Math.abs(b - ref));\n  return msParaIso(candidatas[0]);\n}\n\nfunction lerLinhaDigitavel(linha, refIso) {\n  const d = soDigitos(linha);\n  const falha = (erro) => ({ valida: false, erro, valor: null, vencimento: null });\n  if (d.length !== 47) return falha('linha digitável não tem 47 dígitos');\n  const campos = [[d.slice(0, 9), d[9]], [d.slice(10, 20), d[20]], [d.slice(21, 31), d[31]]];\n  for (let n = 0; n < 3; n++) {\n    if (mod10(campos[n][0]) !== Number(campos[n][1])) return falha(`dígito do campo ${n + 1} não confere`);\n  }\n  const barras = d.slice(0, 4) + d[32] + d.slice(33, 47) + d.slice(4, 9) + d.slice(10, 20) + d.slice(21, 31);\n  if (mod11Barras(barras.slice(0, 4) + barras.slice(5)) !== Number(barras[4])) return falha('dígito geral do boleto não confere');\n  const fator = Number(d.slice(33, 37));\n  return { valida: true, erro: null, valor: Number(d.slice(37, 47)) / 100, vencimento: fator ? dataDoFator(fator, refIso) : null };\n}\n\nconst dataValida = (s) => typeof s === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(s) && !Number.isNaN(isoParaMs(s));\nconst hojeIso = () => new Date().toISOString().slice(0, 10);\n\nconst SINAIS_DE_GOLPE = ['mudamos', 'nova conta', 'novos dados bancários', 'conta bancária', 'desconsider', 'urgente', 'hoje'];\n\nfunction alertasDoEmail(assunto, corpo) {\n  const texto = `${assunto || ''} ${corpo || ''}`.toLowerCase();\n  const achados = SINAIS_DE_GOLPE.filter((s) => texto.includes(s));\n  return achados.length >= 2 ? ['E-mail pede troca de dados bancários ou pagamento com pressa: possível golpe'] : [];\n}\n\n// Regras de negócio. A IA (ou as regras) só leem o PDF; quem decide é este código.\nfunction validar(doc, fornecedores, hoje = hojeIso()) {\n  const pend = [];\n  if (doc.tipo === 'outro') pend.push('Tipo de documento não reconhecido');\n  if (!(doc.valor_total > 0)) pend.push('Valor total ausente ou inválido');\n  if (!doc.numero_documento) pend.push('Número do documento ausente');\n\n  const cnpj = soDigitos(doc.emissor_cnpj);\n  if (!cnpj) pend.push('CNPJ do emissor ausente');\n  else if (!cnpjValido(cnpj)) pend.push('CNPJ do emissor com dígito verificador inválido');\n  else if (['nota_fiscal', 'boleto'].includes(doc.tipo) && !fornecedores[cnpj]) {\n    pend.push('Fornecedor não cadastrado: confirme por telefone antes de pagar');\n  }\n\n  if ((doc.itens || []).length && doc.valor_total) {\n    const soma = Math.round(doc.itens.reduce((s, i) => s + i.quantidade * i.valor_unitario, 0) * 100) / 100;\n    if (Math.abs(soma - doc.valor_total) > 0.05) pend.push(`Soma dos itens (${brl(soma)}) diferente do total (${brl(doc.valor_total)})`);\n  }\n\n  const emissao = dataValida(doc.data_emissao) ? doc.data_emissao : null;\n  const venc = dataValida(doc.data_vencimento) ? doc.data_vencimento : null;\n  if (emissao && venc && venc < emissao) pend.push('Vencimento anterior à emissão');\n  if (doc.tipo === 'boleto' && venc && venc < hoje) pend.push('Boleto vencido');\n\n  if (doc.tipo === 'boleto') {\n    const info = lerLinhaDigitavel(doc.linha_digitavel, venc || hoje);\n    if (!info.valida) pend.push(`Linha digitável inválida: ${info.erro}`);\n    else {\n      if (doc.valor_total && Math.abs(info.valor - doc.valor_total) > 0.01) pend.push(`Valor na linha digitável (${brl(info.valor)}) diferente do valor do boleto`);\n      if (venc && info.vencimento && info.vencimento !== venc) pend.push('Vencimento na linha digitável diferente do impresso');\n    }\n  }\n  for (const c of doc.campos_incertos || []) pend.push(`Conferir: ${c}`);\n  return pend;\n}\n\n// ---------- Extração por regras (grátis, sem IA; entende o layout dos PDFs de exemplo) ----------\n\nfunction valorBr(t) {\n  const s = String(t ?? '').replace('R$', '').replace(/\\s/g, '');\n  if (!/^-?[\\d.]*\\d(,\\d{1,2})?$/.test(s)) return null;\n  return Number(s.replace(/\\./g, '').replace(',', '.'));\n}\n\nfunction dataIso(t) {\n  const m = /(\\d{2})\\/(\\d{2})\\/(\\d{4})/.exec(t || '');\n  return m ? `${m[3]}-${m[2]}-${m[1]}` : null;\n}\n\nfunction campo(texto, rotulos) {\n  const m = new RegExp(`^\\\\s*(?:${rotulos})\\\\s*:\\\\s*(.+?)\\\\s*$`, 'im').exec(texto);\n  return m ? m[1] : null;\n}\n\nfunction extrairPorRegras(texto) {\n  const cab = texto.slice(0, 400).toUpperCase();\n  const tipo = cab.includes('BOLETO') || cab.includes('LINHA DIGIT') ? 'boleto'\n    : cab.includes('NOTA FISCAL') ? 'nota_fiscal' : cab.includes('PEDIDO') ? 'pedido_compra' : 'outro';\n  const itens = [];\n  for (const m of texto.matchAll(/^\\s*(.+?)\\s*\\|\\s*([\\d.,]+)\\s*\\|\\s*([\\d.,]+)\\s*\\|\\s*([\\d.,]+)\\s*$/gm)) {\n    const qtd = valorBr(m[2]);\n    const unit = valorBr(m[3]);\n    if (qtd !== null && unit !== null && !m[1].toLowerCase().startsWith('descri')) itens.push({ descricao: m[1], quantidade: qtd, valor_unitario: unit });\n  }\n  const doc = {\n    tipo,\n    emissor_nome: campo(texto, 'Emitente|Cedente|Beneficiário|Beneficiario|Cliente'),\n    emissor_cnpj: soDigitos(campo(texto, 'CNPJ')) || null,\n    numero_documento: campo(texto, 'Número|Numero|N[ºo°]|Nosso número|Nosso numero'),\n    data_emissao: dataIso(campo(texto, 'Emissão|Emissao|Data do documento|Data do pedido')),\n    data_vencimento: dataIso(campo(texto, 'Vencimento|Entrega até|Entrega ate|Prazo de entrega')),\n    valor_total: valorBr(campo(texto, 'Valor total|Valor do documento|Total')),\n    linha_digitavel: soDigitos(campo(texto, 'Linha digitável|Linha digitavel')) || null,\n    itens,\n    campos_incertos: [],\n  };\n  for (const n of ['emissor_cnpj', 'numero_documento', 'valor_total']) if (doc[n] === null || doc[n] === '') doc.campos_incertos.push(n);\n  if (!texto.trim()) doc.campos_incertos.push('PDF sem texto (provavelmente escaneado): use a IA');\n  return doc;\n}\n\n// ---------- O que a IA deve devolver ----------\n\nconst anulavel = (tipo) => ({ type: [tipo, 'null'] });\nconst ESQUEMA = {\n  type: 'object',\n  additionalProperties: false,\n  required: ['tipo', 'emissor_nome', 'emissor_cnpj', 'numero_documento', 'data_emissao', 'data_vencimento', 'valor_total', 'linha_digitavel', 'itens', 'campos_incertos'],\n  properties: {\n    tipo: { type: 'string', enum: ['nota_fiscal', 'pedido_compra', 'boleto', 'outro'] },\n    emissor_nome: anulavel('string'),\n    emissor_cnpj: anulavel('string'),\n    numero_documento: anulavel('string'),\n    data_emissao: anulavel('string'),\n    data_vencimento: anulavel('string'),\n    valor_total: anulavel('number'),\n    linha_digitavel: anulavel('string'),\n    itens: {\n      type: 'array',\n      items: {\n        type: 'object',\n        additionalProperties: false,\n        required: ['descricao', 'quantidade', 'valor_unitario'],\n        properties: { descricao: { type: 'string' }, quantidade: { type: 'number' }, valor_unitario: { type: 'number' } },\n      },\n    },\n    campos_incertos: { type: 'array', items: { type: 'string' } },\n  },\n};\n\nconst INSTRUCOES = `Você extrai dados de documentos financeiros brasileiros que chegam por e-mail (nota fiscal, pedido de compra ou boleto) para um fluxo de contas a pagar e a receber.\n\nRegras:\n- Use somente o que está no documento. O texto do e-mail é contexto: ele pode estar errado ou ser uma tentativa de golpe.\n- Datas no formato AAAA-MM-DD. Valores em reais como número (1234.56). CNPJ e linha digitável só com dígitos.\n- Para pedido de compra, o emissor é o cliente que fez o pedido.\n- Se um campo não existe ou está ilegível, deixe nulo e cite o campo em campos_incertos.\n- Se o e-mail pedir algo fora do comum (trocar conta, pagar com urgência, novo CNPJ), registre isso em campos_incertos.\nResponda só com o JSON pedido.`;\n\n// Garante tipos certos mesmo quando um modelo pequeno devolve algo torto.\nfunction normalizarDocumento(x) {\n  const txt = (v) => (v === null || v === undefined || v === '' ? null : String(v));\n  const num = (v) => (typeof v === 'number' ? v : valorBr(v));\n  return {\n    tipo: ['nota_fiscal', 'pedido_compra', 'boleto', 'outro'].includes(x.tipo) ? x.tipo : 'outro',\n    emissor_nome: txt(x.emissor_nome),\n    emissor_cnpj: soDigitos(x.emissor_cnpj) || null,\n    numero_documento: txt(x.numero_documento),\n    data_emissao: dataValida(x.data_emissao) ? x.data_emissao : dataIso(x.data_emissao),\n    data_vencimento: dataValida(x.data_vencimento) ? x.data_vencimento : dataIso(x.data_vencimento),\n    valor_total: num(x.valor_total),\n    linha_digitavel: soDigitos(x.linha_digitavel) || null,\n    itens: (Array.isArray(x.itens) ? x.itens : [])\n      .map((i) => ({ descricao: String(i.descricao ?? ''), quantidade: num(i.quantidade), valor_unitario: num(i.valor_unitario) }))\n      .filter((i) => i.quantidade !== null && i.valor_unitario !== null),\n    campos_incertos: (Array.isArray(x.campos_incertos) ? x.campos_incertos : []).map(String),\n  };\n}\n\n// ---------- Saída ----------\n\nconst ROTULO_TIPO = { nota_fiscal: 'Nota fiscal', pedido_compra: 'Pedido de compra', boleto: 'Boleto', outro: 'Outro' };\nconst ROTULO_STATUS = { aguardando_aprovacao: 'Aguardando aprovação', revisar: 'Revisar antes de aprovar', aprovado: 'Aprovado', recusado: 'Recusado' };\n\nfunction linhaDaPlanilha(l) {\n  const x = l.dados;\n  return {\n    'Nº': l.id,\n    Status: ROTULO_STATUS[l.status] || l.status,\n    Tipo: ROTULO_TIPO[x.tipo] || x.tipo,\n    Emissor: x.emissor_nome || '-',\n    CNPJ: formatarCnpj(x.emissor_cnpj),\n    'Número do documento': x.numero_documento || '-',\n    Emissão: x.data_emissao || '',\n    Vencimento: x.data_vencimento || '',\n    Valor: x.valor_total ?? '',\n    Pendências: l.pendencias.join(' | '),\n    'Lido por': l.lido_por,\n    Remetente: l.email.de,\n    Assunto: l.email.assunto,\n    Arquivo: l.arquivo,\n    Decisão: l.motivo ? `${ROTULO_STATUS[l.status]}: ${l.motivo}` : (l.decidido_em ? ROTULO_STATUS[l.status] : ''),\n    'Recebido em': l.recebido_em,\n  };\n}\n\nfunction resumoDocumento(l) {\n  const x = l.dados;\n  const linhas = [\n    `Tipo: ${ROTULO_TIPO[x.tipo] || x.tipo}`,\n    `Emissor: ${x.emissor_nome || '-'} (${formatarCnpj(x.emissor_cnpj)})`,\n    `Número: ${x.numero_documento || '-'}`,\n    `Vencimento: ${x.data_vencimento || '-'}`,\n    `Valor: ${brl(x.valor_total)}`,\n  ];\n  if (l.pendencias.length) linhas.push('', 'Pontos para conferir:', ...l.pendencias.map((p) => `- ${p}`));\n  return linhas.join('\\n');\n}\n\nconst cabecalhoMime = (s) => (/^[\\x20-\\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`);\n\n// Monta um .eml simples. Nada é enviado: o arquivo vai para a pasta de saída.\nfunction montarEml({ de, para, assunto, corpo, emRespostaA }) {\n  const cab = [\n    `From: ${de}`,\n    `To: ${para}`,\n    `Subject: ${cabecalhoMime(assunto)}`,\n    `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`,\n    'MIME-Version: 1.0',\n    'Content-Type: text/plain; charset=utf-8',\n    'Content-Transfer-Encoding: 8bit',\n  ];\n  if (emRespostaA) cab.push(`In-Reply-To: ${emRespostaA}`, `References: ${emRespostaA}`);\n  return `${cab.join('\\r\\n')}\\r\\n\\r\\n${corpo.replace(/\\r?\\n/g, '\\r\\n')}\\r\\n`;\n}\n\nfunction respostaAoRemetente(l) {\n  const x = l.dados;\n  const artigo = x.tipo === 'nota_fiscal' ? 'a' : 'o';\n  const ref = `${artigo} ${(ROTULO_TIPO[x.tipo] || 'documento').toLowerCase()} ${x.numero_documento || ''}`.trim();\n  if (l.status === 'aprovado') {\n    return `Olá,\\n\\nRecebemos e aprovamos ${ref}, no valor de ${brl(x.valor_total)}${x.data_vencimento ? `, com vencimento em ${x.data_vencimento}` : ''}.\\n\\nObrigado.`;\n  }\n  return `Olá,\\n\\nNão conseguimos aprovar ${ref}.\\nMotivo: ${l.motivo}\\n\\nPode nos enviar a correção?\\n\\nObrigado.`;\n}\n\nconst pad3 = (n) => String(n).padStart(3, '0');\n\n// ---------- juntar.js ----------\n// Junta com o que já foi lançado: numera, marca duplicidade, pula o que já foi processado\n// e prepara os arquivos de saída (estado em JSON e pedidos de aprovação em .eml).\nconst cfg = $('Configuração').first().json;\nconst salvo = $input.first().json.data;\nconst estado = salvo && Array.isArray(salvo.lancamentos) ? salvo : { lancamentos: [], ignorados: [] };\nconst rel = { novos: 0, repetidos: 0, revisar: 0, ignorados: 0 };\nconst arquivos = [];\n\nlet proximo = Math.max(0, ...estado.lancamentos.map((l) => l.id)) + 1;\nconst chaves = new Set(estado.lancamentos.map((l) => l.chave));\n\nfor (const { json: n } of $('Ler resposta e conferir').all()) {\n  if (chaves.has(n.chave)) {\n    rel.repetidos++;\n    continue;\n  }\n  const pendencias = [...n.pendencias];\n  const duplicado = estado.lancamentos.some((l) => n.dados.emissor_cnpj && l.dados.emissor_cnpj === n.dados.emissor_cnpj\n    && l.dados.numero_documento === n.dados.numero_documento);\n  if (duplicado) pendencias.push('Possível duplicidade: mesmo emissor e número já lançados');\n\n  const l = {\n    id: proximo++, chave: n.chave, recebido_em: new Date().toISOString(), email: n.email, arquivo: n.arquivo,\n    lido_por: n.lido_por, dados: n.dados, pendencias,\n    status: pendencias.length ? 'revisar' : 'aguardando_aprovacao', motivo: '', decidido_em: null,\n  };\n  estado.lancamentos.push(l);\n  chaves.add(l.chave);\n  rel.novos++;\n  if (l.status === 'revisar') rel.revisar++;\n\n  const corpo = `Chegou um documento de ${l.email.de} que precisa da sua aprovação.\\n\\n${resumoDocumento(l)}\\n\\n`\n    + `Aprove ou recuse no formulário: ${cfg.url_aprovacao} (lançamento nº ${l.id})\\n`\n    + 'Nada é pago nem respondido ao remetente antes da sua decisão.';\n  arquivos.push({\n    nome: `${pad3(l.id)}_pedido_aprovacao.eml`,\n    conteudo: montarEml({ de: cfg.remetente, para: cfg.aprovador, assunto: `${pendencias.length ? '[CONFERIR] ' : ''}Aprovação #${l.id}: ${l.email.assunto}`, corpo }),\n  });\n}\n\nconst ignoradosAntes = new Set(estado.ignorados.map((x) => x.message_id));\nfor (const ig of $('Separar anexos PDF').first().json._ignorados ?? []) {\n  if (ignoradosAntes.has(ig.message_id)) continue;\n  estado.ignorados.push(ig);\n  rel.ignorados++;\n}\n\narquivos.unshift({ nome: 'lancamentos.json', conteudo: JSON.stringify(estado, null, 2) });\nconst saida = [];\nfor (const a of arquivos) {\n  const tipo = a.nome.endsWith('.json') ? 'application/json' : 'message/rfc822';\n  saida.push({ json: { arquivo: a.nome, relatorio: rel }, binary: { data: await this.helpers.prepareBinaryData(Buffer.from(a.conteudo, 'utf8'), a.nome, tipo) } });\n}\nreturn saida;\n"
+      },
+      "id": "dbf370e5-6054-5757-9042-076028d2462a",
+      "name": "Juntar e numerar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2460,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "={{ $('Configuração').first().json.pasta }}/saida/{{ $json.arquivo }}",
+        "dataPropertyName": "data",
+        "options": {}
+      },
+      "id": "d636aa75-c55b-548e-82fb-bfe56e644533",
+      "name": "Gravar na pasta de saída",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        2700,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Funções compartilhadas pelos nós Code do n8n.\n// O build.py cola este arquivo no começo de cada nó Code; os testes em ../testes usam o mesmo arquivo.\n\nconst soDigitos = (t) => String(t ?? '').replace(/\\D/g, '');\n\nfunction brl(v) {\n  if (v === null || v === undefined || Number.isNaN(Number(v))) return '-';\n  const [int, dec] = Number(v).toFixed(2).split('.');\n  return 'R$ ' + int.replace(/\\B(?=(\\d{3})+(?!\\d))/g, '.') + ',' + dec;\n}\n\nfunction formatarCnpj(c) {\n  const d = soDigitos(c);\n  return d.length === 14 ? `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}` : (c || '-');\n}\n\nfunction dvCnpj(base) {\n  let b = base;\n  for (const pesos of [[5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2], [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]]) {\n    const resto = pesos.reduce((s, p, i) => s + Number(b[i]) * p, 0) % 11;\n    b += resto < 2 ? '0' : String(11 - resto);\n  }\n  return b.slice(-2);\n}\n\nfunction cnpjValido(cnpj) {\n  const c = soDigitos(cnpj);\n  if (c.length !== 14 || new Set(c).size === 1) return false;\n  return dvCnpj(c.slice(0, 12)) === c.slice(12);\n}\n\nfunction mod10(num) {\n  let soma = 0;\n  [...num].reverse().forEach((d, i) => {\n    const p = Number(d) * (i % 2 === 0 ? 2 : 1);\n    soma += Math.floor(p / 10) + (p % 10);\n  });\n  return (10 - (soma % 10)) % 10;\n}\n\nfunction mod11Barras(num) {\n  let soma = 0;\n  let peso = 2;\n  for (const d of [...num].reverse()) {\n    soma += Number(d) * peso;\n    peso = peso === 9 ? 2 : peso + 1;\n  }\n  const dv = 11 - (soma % 11);\n  return [0, 10, 11].includes(dv) ? 1 : dv;\n}\n\nconst DIA = 86400000;\nconst BASE_FATOR = Date.UTC(1997, 9, 7);\n// O fator de vencimento chegou a 9999 em 21/02/2025 e recomeçou em 1000 no dia seguinte.\nconst REINICIO_FATOR = Date.UTC(2025, 1, 22);\nconst isoParaMs = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10));\nconst msParaIso = (ms) => new Date(ms).toISOString().slice(0, 10);\n\nfunction dataDoFator(fator, refIso) {\n  const ref = isoParaMs(refIso);\n  const candidatas = [-1, 0, 1].map((k) => REINICIO_FATOR + (fator - 1000 + 9000 * k) * DIA);\n  candidatas.push(BASE_FATOR + fator * DIA);\n  candidatas.sort((a, b) => Math.abs(a - ref) - Math.abs(b - ref));\n  return msParaIso(candidatas[0]);\n}\n\nfunction lerLinhaDigitavel(linha, refIso) {\n  const d = soDigitos(linha);\n  const falha = (erro) => ({ valida: false, erro, valor: null, vencimento: null });\n  if (d.length !== 47) return falha('linha digitável não tem 47 dígitos');\n  const campos = [[d.slice(0, 9), d[9]], [d.slice(10, 20), d[20]], [d.slice(21, 31), d[31]]];\n  for (let n = 0; n < 3; n++) {\n    if (mod10(campos[n][0]) !== Number(campos[n][1])) return falha(`dígito do campo ${n + 1} não confere`);\n  }\n  const barras = d.slice(0, 4) + d[32] + d.slice(33, 47) + d.slice(4, 9) + d.slice(10, 20) + d.slice(21, 31);\n  if (mod11Barras(barras.slice(0, 4) + barras.slice(5)) !== Number(barras[4])) return falha('dígito geral do boleto não confere');\n  const fator = Number(d.slice(33, 37));\n  return { valida: true, erro: null, valor: Number(d.slice(37, 47)) / 100, vencimento: fator ? dataDoFator(fator, refIso) : null };\n}\n\nconst dataValida = (s) => typeof s === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(s) && !Number.isNaN(isoParaMs(s));\nconst hojeIso = () => new Date().toISOString().slice(0, 10);\n\nconst SINAIS_DE_GOLPE = ['mudamos', 'nova conta', 'novos dados bancários', 'conta bancária', 'desconsider', 'urgente', 'hoje'];\n\nfunction alertasDoEmail(assunto, corpo) {\n  const texto = `${assunto || ''} ${corpo || ''}`.toLowerCase();\n  const achados = SINAIS_DE_GOLPE.filter((s) => texto.includes(s));\n  return achados.length >= 2 ? ['E-mail pede troca de dados bancários ou pagamento com pressa: possível golpe'] : [];\n}\n\n// Regras de negócio. A IA (ou as regras) só leem o PDF; quem decide é este código.\nfunction validar(doc, fornecedores, hoje = hojeIso()) {\n  const pend = [];\n  if (doc.tipo === 'outro') pend.push('Tipo de documento não reconhecido');\n  if (!(doc.valor_total > 0)) pend.push('Valor total ausente ou inválido');\n  if (!doc.numero_documento) pend.push('Número do documento ausente');\n\n  const cnpj = soDigitos(doc.emissor_cnpj);\n  if (!cnpj) pend.push('CNPJ do emissor ausente');\n  else if (!cnpjValido(cnpj)) pend.push('CNPJ do emissor com dígito verificador inválido');\n  else if (['nota_fiscal', 'boleto'].includes(doc.tipo) && !fornecedores[cnpj]) {\n    pend.push('Fornecedor não cadastrado: confirme por telefone antes de pagar');\n  }\n\n  if ((doc.itens || []).length && doc.valor_total) {\n    const soma = Math.round(doc.itens.reduce((s, i) => s + i.quantidade * i.valor_unitario, 0) * 100) / 100;\n    if (Math.abs(soma - doc.valor_total) > 0.05) pend.push(`Soma dos itens (${brl(soma)}) diferente do total (${brl(doc.valor_total)})`);\n  }\n\n  const emissao = dataValida(doc.data_emissao) ? doc.data_emissao : null;\n  const venc = dataValida(doc.data_vencimento) ? doc.data_vencimento : null;\n  if (emissao && venc && venc < emissao) pend.push('Vencimento anterior à emissão');\n  if (doc.tipo === 'boleto' && venc && venc < hoje) pend.push('Boleto vencido');\n\n  if (doc.tipo === 'boleto') {\n    const info = lerLinhaDigitavel(doc.linha_digitavel, venc || hoje);\n    if (!info.valida) pend.push(`Linha digitável inválida: ${info.erro}`);\n    else {\n      if (doc.valor_total && Math.abs(info.valor - doc.valor_total) > 0.01) pend.push(`Valor na linha digitável (${brl(info.valor)}) diferente do valor do boleto`);\n      if (venc && info.vencimento && info.vencimento !== venc) pend.push('Vencimento na linha digitável diferente do impresso');\n    }\n  }\n  for (const c of doc.campos_incertos || []) pend.push(`Conferir: ${c}`);\n  return pend;\n}\n\n// ---------- Extração por regras (grátis, sem IA; entende o layout dos PDFs de exemplo) ----------\n\nfunction valorBr(t) {\n  const s = String(t ?? '').replace('R$', '').replace(/\\s/g, '');\n  if (!/^-?[\\d.]*\\d(,\\d{1,2})?$/.test(s)) return null;\n  return Number(s.replace(/\\./g, '').replace(',', '.'));\n}\n\nfunction dataIso(t) {\n  const m = /(\\d{2})\\/(\\d{2})\\/(\\d{4})/.exec(t || '');\n  return m ? `${m[3]}-${m[2]}-${m[1]}` : null;\n}\n\nfunction campo(texto, rotulos) {\n  const m = new RegExp(`^\\\\s*(?:${rotulos})\\\\s*:\\\\s*(.+?)\\\\s*$`, 'im').exec(texto);\n  return m ? m[1] : null;\n}\n\nfunction extrairPorRegras(texto) {\n  const cab = texto.slice(0, 400).toUpperCase();\n  const tipo = cab.includes('BOLETO') || cab.includes('LINHA DIGIT') ? 'boleto'\n    : cab.includes('NOTA FISCAL') ? 'nota_fiscal' : cab.includes('PEDIDO') ? 'pedido_compra' : 'outro';\n  const itens = [];\n  for (const m of texto.matchAll(/^\\s*(.+?)\\s*\\|\\s*([\\d.,]+)\\s*\\|\\s*([\\d.,]+)\\s*\\|\\s*([\\d.,]+)\\s*$/gm)) {\n    const qtd = valorBr(m[2]);\n    const unit = valorBr(m[3]);\n    if (qtd !== null && unit !== null && !m[1].toLowerCase().startsWith('descri')) itens.push({ descricao: m[1], quantidade: qtd, valor_unitario: unit });\n  }\n  const doc = {\n    tipo,\n    emissor_nome: campo(texto, 'Emitente|Cedente|Beneficiário|Beneficiario|Cliente'),\n    emissor_cnpj: soDigitos(campo(texto, 'CNPJ')) || null,\n    numero_documento: campo(texto, 'Número|Numero|N[ºo°]|Nosso número|Nosso numero'),\n    data_emissao: dataIso(campo(texto, 'Emissão|Emissao|Data do documento|Data do pedido')),\n    data_vencimento: dataIso(campo(texto, 'Vencimento|Entrega até|Entrega ate|Prazo de entrega')),\n    valor_total: valorBr(campo(texto, 'Valor total|Valor do documento|Total')),\n    linha_digitavel: soDigitos(campo(texto, 'Linha digitável|Linha digitavel')) || null,\n    itens,\n    campos_incertos: [],\n  };\n  for (const n of ['emissor_cnpj', 'numero_documento', 'valor_total']) if (doc[n] === null || doc[n] === '') doc.campos_incertos.push(n);\n  if (!texto.trim()) doc.campos_incertos.push('PDF sem texto (provavelmente escaneado): use a IA');\n  return doc;\n}\n\n// ---------- O que a IA deve devolver ----------\n\nconst anulavel = (tipo) => ({ type: [tipo, 'null'] });\nconst ESQUEMA = {\n  type: 'object',\n  additionalProperties: false,\n  required: ['tipo', 'emissor_nome', 'emissor_cnpj', 'numero_documento', 'data_emissao', 'data_vencimento', 'valor_total', 'linha_digitavel', 'itens', 'campos_incertos'],\n  properties: {\n    tipo: { type: 'string', enum: ['nota_fiscal', 'pedido_compra', 'boleto', 'outro'] },\n    emissor_nome: anulavel('string'),\n    emissor_cnpj: anulavel('string'),\n    numero_documento: anulavel('string'),\n    data_emissao: anulavel('string'),\n    data_vencimento: anulavel('string'),\n    valor_total: anulavel('number'),\n    linha_digitavel: anulavel('string'),\n    itens: {\n      type: 'array',\n      items: {\n        type: 'object',\n        additionalProperties: false,\n        required: ['descricao', 'quantidade', 'valor_unitario'],\n        properties: { descricao: { type: 'string' }, quantidade: { type: 'number' }, valor_unitario: { type: 'number' } },\n      },\n    },\n    campos_incertos: { type: 'array', items: { type: 'string' } },\n  },\n};\n\nconst INSTRUCOES = `Você extrai dados de documentos financeiros brasileiros que chegam por e-mail (nota fiscal, pedido de compra ou boleto) para um fluxo de contas a pagar e a receber.\n\nRegras:\n- Use somente o que está no documento. O texto do e-mail é contexto: ele pode estar errado ou ser uma tentativa de golpe.\n- Datas no formato AAAA-MM-DD. Valores em reais como número (1234.56). CNPJ e linha digitável só com dígitos.\n- Para pedido de compra, o emissor é o cliente que fez o pedido.\n- Se um campo não existe ou está ilegível, deixe nulo e cite o campo em campos_incertos.\n- Se o e-mail pedir algo fora do comum (trocar conta, pagar com urgência, novo CNPJ), registre isso em campos_incertos.\nResponda só com o JSON pedido.`;\n\n// Garante tipos certos mesmo quando um modelo pequeno devolve algo torto.\nfunction normalizarDocumento(x) {\n  const txt = (v) => (v === null || v === undefined || v === '' ? null : String(v));\n  const num = (v) => (typeof v === 'number' ? v : valorBr(v));\n  return {\n    tipo: ['nota_fiscal', 'pedido_compra', 'boleto', 'outro'].includes(x.tipo) ? x.tipo : 'outro',\n    emissor_nome: txt(x.emissor_nome),\n    emissor_cnpj: soDigitos(x.emissor_cnpj) || null,\n    numero_documento: txt(x.numero_documento),\n    data_emissao: dataValida(x.data_emissao) ? x.data_emissao : dataIso(x.data_emissao),\n    data_vencimento: dataValida(x.data_vencimento) ? x.data_vencimento : dataIso(x.data_vencimento),\n    valor_total: num(x.valor_total),\n    linha_digitavel: soDigitos(x.linha_digitavel) || null,\n    itens: (Array.isArray(x.itens) ? x.itens : [])\n      .map((i) => ({ descricao: String(i.descricao ?? ''), quantidade: num(i.quantidade), valor_unitario: num(i.valor_unitario) }))\n      .filter((i) => i.quantidade !== null && i.valor_unitario !== null),\n    campos_incertos: (Array.isArray(x.campos_incertos) ? x.campos_incertos : []).map(String),\n  };\n}\n\n// ---------- Saída ----------\n\nconst ROTULO_TIPO = { nota_fiscal: 'Nota fiscal', pedido_compra: 'Pedido de compra', boleto: 'Boleto', outro: 'Outro' };\nconst ROTULO_STATUS = { aguardando_aprovacao: 'Aguardando aprovação', revisar: 'Revisar antes de aprovar', aprovado: 'Aprovado', recusado: 'Recusado' };\n\nfunction linhaDaPlanilha(l) {\n  const x = l.dados;\n  return {\n    'Nº': l.id,\n    Status: ROTULO_STATUS[l.status] || l.status,\n    Tipo: ROTULO_TIPO[x.tipo] || x.tipo,\n    Emissor: x.emissor_nome || '-',\n    CNPJ: formatarCnpj(x.emissor_cnpj),\n    'Número do documento': x.numero_documento || '-',\n    Emissão: x.data_emissao || '',\n    Vencimento: x.data_vencimento || '',\n    Valor: x.valor_total ?? '',\n    Pendências: l.pendencias.join(' | '),\n    'Lido por': l.lido_por,\n    Remetente: l.email.de,\n    Assunto: l.email.assunto,\n    Arquivo: l.arquivo,\n    Decisão: l.motivo ? `${ROTULO_STATUS[l.status]}: ${l.motivo}` : (l.decidido_em ? ROTULO_STATUS[l.status] : ''),\n    'Recebido em': l.recebido_em,\n  };\n}\n\nfunction resumoDocumento(l) {\n  const x = l.dados;\n  const linhas = [\n    `Tipo: ${ROTULO_TIPO[x.tipo] || x.tipo}`,\n    `Emissor: ${x.emissor_nome || '-'} (${formatarCnpj(x.emissor_cnpj)})`,\n    `Número: ${x.numero_documento || '-'}`,\n    `Vencimento: ${x.data_vencimento || '-'}`,\n    `Valor: ${brl(x.valor_total)}`,\n  ];\n  if (l.pendencias.length) linhas.push('', 'Pontos para conferir:', ...l.pendencias.map((p) => `- ${p}`));\n  return linhas.join('\\n');\n}\n\nconst cabecalhoMime = (s) => (/^[\\x20-\\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`);\n\n// Monta um .eml simples. Nada é enviado: o arquivo vai para a pasta de saída.\nfunction montarEml({ de, para, assunto, corpo, emRespostaA }) {\n  const cab = [\n    `From: ${de}`,\n    `To: ${para}`,\n    `Subject: ${cabecalhoMime(assunto)}`,\n    `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`,\n    'MIME-Version: 1.0',\n    'Content-Type: text/plain; charset=utf-8',\n    'Content-Transfer-Encoding: 8bit',\n  ];\n  if (emRespostaA) cab.push(`In-Reply-To: ${emRespostaA}`, `References: ${emRespostaA}`);\n  return `${cab.join('\\r\\n')}\\r\\n\\r\\n${corpo.replace(/\\r?\\n/g, '\\r\\n')}\\r\\n`;\n}\n\nfunction respostaAoRemetente(l) {\n  const x = l.dados;\n  const artigo = x.tipo === 'nota_fiscal' ? 'a' : 'o';\n  const ref = `${artigo} ${(ROTULO_TIPO[x.tipo] || 'documento').toLowerCase()} ${x.numero_documento || ''}`.trim();\n  if (l.status === 'aprovado') {\n    return `Olá,\\n\\nRecebemos e aprovamos ${ref}, no valor de ${brl(x.valor_total)}${x.data_vencimento ? `, com vencimento em ${x.data_vencimento}` : ''}.\\n\\nObrigado.`;\n  }\n  return `Olá,\\n\\nNão conseguimos aprovar ${ref}.\\nMotivo: ${l.motivo}\\n\\nPode nos enviar a correção?\\n\\nObrigado.`;\n}\n\nconst pad3 = (n) => String(n).padStart(3, '0');\n\n// ---------- linhas_planilha.js ----------\n// Uma linha por lançamento, para a planilha lancamentos.xlsx.\nconst salvo = JSON.parse(Buffer.from((await this.helpers.getBinaryDataBuffer(0, 'data'))).toString('utf8'));\nreturn salvo.lancamentos.map((l) => ({ json: linhaDaPlanilha(l) }));\n"
+      },
+      "id": "7dd7eb8a-fa46-5982-98ae-96469fb9e837",
+      "name": "Linhas da planilha",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2700,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "xlsx",
+        "options": {
+          "fileName": "lancamentos.xlsx",
+          "sheetName": "Lançamentos",
+          "headerRow": true
+        }
+      },
+      "id": "bbad2be2-49bf-51d2-adff-fc358a24736f",
+      "name": "Planilha Excel",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        2920,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "={{ $('Configuração').first().json.pasta }}/saida/lancamentos.xlsx",
+        "dataPropertyName": "data",
+        "options": {}
+      },
+      "id": "17e7e6cb-87a5-5647-8097-17cf86fdf34e",
+      "name": "Gravar planilha",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        3140,
+        200
+      ]
+    }
+  ],
+  "connections": {
+    "Rodar com os exemplos": {
+      "main": [
+        [
+          {
+            "node": "Configuração",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Quando chegar e-mail": {
+      "main": [
+        [
+          {
+            "node": "Configuração",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuração": {
+      "main": [
+        [
+          {
+            "node": "Veio de e-mail?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Veio de e-mail?": {
+      "main": [
+        [
+          {
+            "node": "Separar anexos PDF",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ler PDFs de exemplo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler PDFs de exemplo": {
+      "main": [
+        [
+          {
+            "node": "Montar e-mails de exemplo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar e-mails de exemplo": {
+      "main": [
+        [
+          {
+            "node": "Separar anexos PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar anexos PDF": {
+      "main": [
+        [
+          {
+            "node": "Ler texto do PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler texto do PDF": {
+      "main": [
+        [
+          {
+            "node": "Preparar pedido à IA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar pedido à IA": {
+      "main": [
+        [
+          {
+            "node": "Qual leitor?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qual leitor?": {
+      "main": [
+        [
+          {
+            "node": "Perguntar ao Ollama",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Perguntar ao Claude",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ler resposta e conferir",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Perguntar ao Ollama": {
+      "main": [
+        [
+          {
+            "node": "Ler resposta e conferir",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Perguntar ao Claude": {
+      "main": [
+        [
+          {
+            "node": "Ler resposta e conferir",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler resposta e conferir": {
+      "main": [
+        [
+          {
+            "node": "Ler lançamentos salvos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler lançamentos salvos": {
+      "main": [
+        [
+          {
+            "node": "Abrir JSON salvo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Abrir JSON salvo": {
+      "main": [
+        [
+          {
+            "node": "Juntar e numerar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Juntar e numerar": {
+      "main": [
+        [
+          {
+            "node": "Gravar na pasta de saída",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Linhas da planilha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Linhas da planilha": {
+      "main": [
+        [
+          {
+            "node": "Planilha Excel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Planilha Excel": {
+      "main": [
+        [
+          {
+            "node": "Gravar planilha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "id": "56e21f03b21d5e90",
+  "tags": []
+}

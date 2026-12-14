@@ -62,6 +62,10 @@ pip install -r requirements-dev.txt
 python -m pytest -q   # 24 tests, AI calls mocked
 ```
 
+## n8n version
+
+The same pipeline also ships as two importable n8n workflows in [`n8n/`](n8n/README.md), with an approval form and a free local model (Ollama) by default; Claude is optional.
+
 ## Author
 
 Leonardo Alves · Business Analyst and automation specialist · Belo Horizonte, Brazil

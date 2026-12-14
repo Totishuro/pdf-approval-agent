@@ -1,0 +1,77 @@
+[
+ {
+  "message_id": "<01-nota-papelaria@demo.example>",
+  "de": "financeiro@papelariahorizonte.example",
+  "para": "contas@empresa-demo.example",
+  "data": "Thu, 10 Dec 2026 09:00:00 -0300",
+  "assunto": "NF 4521 - material de escritório",
+  "corpo": "Bom dia,\n\nSegue a nota fiscal 4521 referente ao pedido de material de escritório.\n\nAtt,\nFinanceiro Papelaria Horizonte",
+  "anexos": [
+   "01-nota-papelaria__NF-4521.pdf"
+  ]
+ },
+ {
+  "message_id": "<02-pedido-mercado@demo.example>",
+  "de": "compras@mercadobompreco.example",
+  "para": "contas@empresa-demo.example",
+  "data": "Thu, 10 Dec 2026 11:00:00 -0300",
+  "assunto": "Pedido de compra 778",
+  "corpo": "Olá,\n\nSegue nosso pedido 778. Precisamos da entrega até 20/01.\n\nObrigado,\nCompras - Mercado Bom Preço",
+  "anexos": [
+   "02-pedido-mercado__Pedido-778.pdf"
+  ]
+ },
+ {
+  "message_id": "<03-boleto-limpeza@demo.example>",
+  "de": "cobranca@limpezatotal.example",
+  "para": "contas@empresa-demo.example",
+  "data": "Fri, 11 Dec 2026 08:00:00 -0300",
+  "assunto": "Boleto - serviços de dezembro",
+  "corpo": "Prezados,\n\nSegue o boleto dos serviços de limpeza de dezembro.\n\nLimpeza Total",
+  "anexos": [
+   "03-boleto-limpeza__Boleto-dez.pdf"
+  ]
+ },
+ {
+  "message_id": "<04-boleto-suspeito@demo.example>",
+  "de": "limpezatotal.cobranca@mail-rapido.example",
+  "para": "contas@empresa-demo.example",
+  "data": "Fri, 11 Dec 2026 16:00:00 -0300",
+  "assunto": "URGENTE: novo boleto - mudamos de banco",
+  "corpo": "Prezados,\n\nMudamos nossa conta bancária. Desconsiderem o boleto anterior e paguem este HOJE para evitar a suspensão do serviço.\n\nLimpeza Total",
+  "anexos": [
+   "04-boleto-suspeito__Boleto-novo.pdf"
+  ]
+ },
+ {
+  "message_id": "<05-nota-tech-total-errado@demo.example>",
+  "de": "nfe@techparts.example",
+  "para": "contas@empresa-demo.example",
+  "data": "Sat, 12 Dec 2026 10:00:00 -0300",
+  "assunto": "Nota fiscal 10233",
+  "corpo": "Segue NF 10233.\n\nTechParts",
+  "anexos": [
+   "05-nota-tech-total-errado__NF-10233.pdf"
+  ]
+ },
+ {
+  "message_id": "<06-nota-papelaria-reenvio@demo.example>",
+  "de": "financeiro@papelariahorizonte.example",
+  "para": "contas@empresa-demo.example",
+  "data": "Sun, 13 Dec 2026 09:00:00 -0300",
+  "assunto": "Reenvio: NF 4521",
+  "corpo": "Bom dia,\n\nEstou reenviando a NF 4521 caso não tenha chegado.\n\nAtt,\nFinanceiro Papelaria Horizonte",
+  "anexos": [
+   "06-nota-papelaria-reenvio__NF-4521-reenvio.pdf"
+  ]
+ },
+ {
+  "message_id": "<07-sem-anexo@demo.example>",
+  "de": "contato@mercadobompreco.example",
+  "para": "contas@empresa-demo.example",
+  "data": "Sun, 13 Dec 2026 14:00:00 -0300",
+  "assunto": "Reunião de sexta",
+  "corpo": "Oi! Podemos confirmar a reunião de sexta às 10h?\n\nAbraço",
+  "anexos": []
+ }
+]
